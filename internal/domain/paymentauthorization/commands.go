@@ -86,12 +86,16 @@ func (p *PaymentAuthorization) Release(groupNo int, reason string, now time.Time
 	if err != nil {
 		return nil, err
 	}
-	switch a := &p.allocations[i]; {
-	case a.State == AllocReleased:
+	// An if-chain, not a tagless switch: the cover tool does not instrument
+	// `case` expressions, so gremlins reported their mutants as NOT COVERED.
+	a := &p.allocations[i]
+	if a.State == AllocReleased {
 		return nil, nil
-	case a.State == AllocCaptured:
+	}
+	if a.State == AllocCaptured {
 		return nil, illegal("release a captured allocation of", p.State())
-	case p.terminal != "":
+	}
+	if p.terminal != "" {
 		return nil, illegal("release an allocation of", p.terminal)
 	}
 	return p.releaseAt(i, reason, now), nil

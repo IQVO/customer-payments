@@ -105,12 +105,15 @@ func (p *PaymentAuthorization) State() State {
 		case AllocReleased:
 		}
 	}
-	switch {
-	case captured > 0 && pending > 0:
+	// An if-chain, not a tagless switch: the cover tool does not instrument
+	// `case` expressions, so gremlins reported their mutants as NOT COVERED.
+	if captured > 0 && pending > 0 {
 		return StatePartiallyCaptured
-	case captured > 0:
+	}
+	if captured > 0 {
 		return StateCaptured
-	case pending > 0:
+	}
+	if pending > 0 {
 		return StateAuthorized
 	}
 	return StateReleased
