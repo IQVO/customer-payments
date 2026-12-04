@@ -67,8 +67,8 @@ internal/
   architecture/              the fitness tests below
   bdd/ bootretry/ testing/   godog wiring, boot retry, shared test helpers
 apis/                        openapi.yaml (REST) + asyncapi.yaml (events)
-docs/adr/                    5 ADRs
-features/                    godog scenarios (authorization, capture_release, refunds)
+docs/adr/                    7 ADRs
+features/                    godog scenarios (authorization, capture_release, payment_rules, reads_and_policies, refunds)
 charts/customer-payments/    the Helm chart
 ```
 
@@ -165,7 +165,7 @@ Logs, metrics and traces follow the fleet standard ([ADR 0004](docs/adr/0004-fle
 
 ## API
 
-REST contract: [`apis/openapi.yaml`](apis/openapi.yaml) — called by checkout (authorize, void) and by storefront ops (refunds, reads). Every `POST` takes an `Idempotency-Key` header (1 to 128 printable ASCII characters; the key is global): a retry with the same request replays the stored answer with `Idempotency-Replayed: true`, the same key with another request is `409 idempotency-key-reused`. The two collection `GET`s are keyset-paged (`limit` 1 to 500, opaque `cursor`, body `{items, nextCursor}`). Provider keys are deterministic per (operation, authorizationId, groupNo). No authentication. Errors are RFC 9457 problem details (`application/problem+json`) whose `type` is `/problems/<slug>`: shared types `not-found` (404), `illegal-transition` (409), `concurrent-update` (409), `validation-failed` (422), the idempotency problems `idempotency-key-required` and `idempotency-key-invalid` (400) and `idempotency-key-reused` (409), the paging problems `invalid-limit`, `invalid-cursor` and `unknown-query-parameter` (400), plus one kebab-case slug per model error. See [ADR 0006](docs/adr/0006-adopt-the-fleet-rest-api-guideline.md).
+REST contract: [`apis/openapi.yaml`](apis/openapi.yaml) — called by checkout (authorize, void) and by storefront ops (refunds, reads). Every `POST` takes an `Idempotency-Key` header (1 to 128 printable ASCII characters; the key is global): a retry with the same request replays the stored answer with `Idempotency-Replayed: true` (a 2xx and a refusal that is final for the request are stored for 24 hours; a refusal that depends on state that can change, such as `concurrent-update`, `not-found`, `illegal-transition`, `over-refund`, `payment-declined` or `validation-failed`, and a 5xx are not stored: the key is released and the same key runs again), the same key with another request is `409 idempotency-key-reused`. The two collection `GET`s are keyset-paged (`limit` 1 to 500, opaque `cursor`, body `{items, nextCursor}`). Provider keys are deterministic per (operation, authorizationId, groupNo). No authentication. Errors are RFC 9457 problem details (`application/problem+json`) whose `type` is `/problems/<slug>`: shared types `not-found` (404), `illegal-transition` (409), `concurrent-update` (409), `validation-failed` (422), the idempotency problems `idempotency-key-required` and `idempotency-key-invalid` (400) and `idempotency-key-reused` (409), the paging problems `invalid-limit`, `invalid-cursor` and `unknown-query-parameter` (400), plus one kebab-case slug per model error. See [ADR 0006](docs/adr/0006-adopt-the-fleet-rest-api-guideline.md) and [ADR 0008](docs/adr/0008-every-problem-type-has-a-replay-class.md) (the replay class of every problem type).
 
 Routes served by `cmd/api`:
 
@@ -213,7 +213,7 @@ lefthook wires the same targets as hooks (`lefthook install` once per clone): pr
 ## Tests
 
 - **Unit**: `make test` — domain, use cases, handlers, adapters.
-- **BDD**: `make bdd` — godog scenarios in `features/` (`authorization.feature`, `capture_release.feature`, `refunds.feature`).
+- **BDD**: `make bdd` — godog scenarios in `features/` (`authorization.feature`, `capture_release.feature`, `payment_rules.feature`, `reads_and_policies.feature`, `refunds.feature`; 56 scenarios).
 - **Integration**: `make integration` — testcontainers Postgres + Kafka (consumers, relay, wiring, `/readyz`).
 - **Mutation**: `make mutation` (blocking subset) / `make mutation-full` — gremlins over `internal/domain`, config in `.gremlins.yaml`.
 - **Architecture fitness**: `make arch-test` — `internal/architecture/` (hexagonal rule, CloudEvents-only, catalogue, Kafka rules, outbox cap, no-memory-in-binaries, read-only MCP/A2A).
@@ -222,7 +222,7 @@ CI (`.github/workflows/ci.yml`) runs `lint`, `guide-lint`, `complexity`, `test`,
 
 ## Architecture Decision Records
 
-[docs/adr/](docs/adr/) — 5 ADRs (0001–0005: bounded context, assumptions, CloudEvents envelope and type catalogue, fleet observability standard, A2A inbound adapter). Cross-repo index: the [storefront ADR pages](https://iqvo.github.io/warehouse-docs/storefront/adr). See [docs/docs/operations/before-first-release.md](docs/docs/operations/before-first-release.md) for the packaging checklist.
+[docs/adr/](docs/adr/index.md) — 7 ADRs (0001–0007: bounded context, assumptions, CloudEvents envelope and type catalogue, fleet observability standard, A2A inbound adapter, fleet REST API guideline, agent authority levels and complete MCP surface). Cross-repo index: the [storefront ADR pages](https://iqvo.github.io/warehouse-docs/storefront/adr). See [docs/docs/operations/before-first-release.md](docs/docs/operations/before-first-release.md) for the packaging checklist.
 
 ## License
 

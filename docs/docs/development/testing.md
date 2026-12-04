@@ -18,14 +18,14 @@ tree (`func Test...` per file, `Scenario:` per feature file).
 | Unit: domain | `PaymentAuthorization` and `Refund` aggregates, shared money / id rules | `internal/domain/*/` | 40 tests (23 `paymentauthorization`, 10 `refund`, 7 `shared`) | `make test` |
 | Unit: use cases | every command, query, consumer and policy over in-memory doubles | `internal/application/usecases/` | 36 tests | `make test` |
 | Unit: adapters | HTTP handlers and routes (httptest over the real chi router), Kafka consumer loop / dead-letter / tracing, CloudEvents codec, outbound encoder and writer, payment provider client (httptest), telemetry, MCP and A2A adapters, boot configuration of each `cmd/*` | `internal/adapters/**`, `cmd/*/*_test.go`, `internal/bootretry` | the rest of the 307 (about 200 outside the fitness tests and the godog runner) | `make test` |
-| Behaviour (godog / Gherkin) | acceptance scenarios through the real router and use cases, in-memory doubles | `features/*.feature`, runner `internal/bdd/features_test.go` (`TestFeatures`, `Strict: true`) | 3 feature files, 16 scenarios (`authorization` 5, `capture_release` 6, `refunds` 5) | `make bdd` |
+| Behaviour (godog / Gherkin) | acceptance scenarios through the real router and use cases, in-memory doubles | `features/*.feature`, runner `internal/bdd/features_test.go` (`TestFeatures`, `Strict: true`) | 5 feature files, 56 `Scenario` and `Scenario Outline` blocks, all plain scenarios so the runner reports `56 scenarios (56 passed)` (`authorization` 4, `capture_release` 5, `payment_rules` 31, `reads_and_policies` 12, `refunds` 4) | `make bdd` |
 | Contract: repositories | one contract suite every repository implementation must pass, run against the memory doubles and against real Postgres | `internal/adapters/outbound/repocontract/` (driven by `memory_test.go` and `repositories_integration_test.go`) | shared suite | `make test`, `make integration` |
 | Contract: wire formats | golden CloudEvents per event type (`internal/adapters/outbound/kafka/testdata/*.golden.json`), MCP tool registry golden (`internal/adapters/inbound/mcp/testdata/tool_registry.golden.json`), the event catalogue checked against `apis/asyncapi.yaml` and ADR 0003 (`TestEventCatalogueMatchesContract`), OpenAPI and AsyncAPI linted with spectral in CI (`api-lint`) | as listed | 10 event goldens, 1 tool golden | `make test`, `make arch-test`; spectral in CI only |
 | Integration | real Postgres and real Kafka started by testcontainers: repositories, migrations, outbox relay, outbox trace headers, the `cmd/api` end to end, `/readyz` wiring, the `cmd/mcp` binary | files tagged `//go:build integration` (9 files) | 13 tests | `make integration` |
 | Mutation | gremlins over every package under `internal/domain` | `.gremlins.yaml` | thresholds: efficacy 85, mutant coverage 85 (measured 2026-10-26: `paymentauthorization` 85.94 / 85.33, `refund` 86.05 / 100, `shared` 100 / 100) | `make mutation` (blocking subset), `make mutation-full` |
 | Architecture fitness | structure and policy as executable tests | `internal/architecture/` | 32 tests | `make arch-test` |
 
-Totals: 307 unit-tagged and 13 integration-tagged test functions plus the 16
+Totals: 307 unit-tagged and 13 integration-tagged test functions plus the 56
 godog scenarios. Integration tests never read `DATABASE_URL` or `KAFKA_BROKERS`
 and never `t.Skip` on them: each boots its own containers
 (`TestPostgresIntegrationTestsUseTestcontainers`,
@@ -51,6 +51,23 @@ and never `t.Skip` on them: each boots its own containers
 
 Most carry a companion `...SensorBites` / `...FailsOnBadFixtures` test proving
 the sensor fails on a bad fixture.
+
+## Idempotency replay classes (`internal/adapters/inbound/http/`)
+
+Every problem type of the catalogue declares a replay class (FINAL, OUTCOME, RETRYABLE;
+[ADR 0008](/docs/adr/0008-every-problem-type-has-a-replay-class)). These unit tests need no Docker:
+
+| Test | Enforces |
+| --- | --- |
+| `TestEveryProblemTypeDeclaresAReplayClass`, `TestTheUnclassifiedEntryCheckBites` | a catalogue entry without a class (or a 5xx entry that is not RETRYABLE) fails |
+| `TestEveryProblemTypeIsReplayedOrReExecutedByItsClass` and the per-class tests | the real middleware over the in-memory store: FINAL and OUTCOME replay, RETRYABLE and every 5xx run again, a 2xx is stored, a panic is not |
+| `TestAnUnclassifiedErrorAnswerIsNotStored`, `TestACopyWaitingOnARetryableFirstRunsItself` | an error answer with no class is released; a concurrent duplicate takes a released key over |
+| `TestTheADRDeclaresTheClassOfEveryProblem` | the class table of ADR 0008 equals the catalogue, both ways |
+| `TestHandlersAnswerErrorsOnlyThroughWriteError` | no handler writes a problem by hand, so the class always marks the capture |
+
+The repository contract suite (`repocontract`, memory and Postgres) pins the store side (`a released
+answer stores nothing`), and `cmd/api/retryable_integration_test.go` pins a released `concurrent-update` and
+`not-found` over the real router and Postgres (`make integration`).
 
 ## `make` targets
 
@@ -106,7 +123,7 @@ request, deploy on push to `main`).
 ```sh
 go test ./internal/domain/... -race          # domain only
 go test ./internal/application/usecases/ -run TestAuthorize -v
-make bdd                                     # the 16 scenarios
+make bdd                                     # the 56 scenario blocks
 make integration                             # Docker required
 go test ./cmd/api -count=1                   # boot-configuration tests, no containers
 ```

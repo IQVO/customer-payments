@@ -137,7 +137,7 @@ vuln:
 	@if ! command -v $(GOVULNCHECK) >/dev/null 2>&1; then \
 		echo "govulncheck is not installed (or not on PATH)."; \
 		echo "Install it with:"; \
-		echo "  go install golang.org/x/vuln/cmd/govulncheck@latest"; \
+		echo "  go install golang.org/x/vuln/cmd/govulncheck@v1.10.0"; \
 		exit 1; \
 	fi
 	$(GOVULNCHECK) ./...
@@ -162,3 +162,4 @@ guide-lint: ## lint agent guides: skills load, references resolve, context budge
 
 harness-test: ## unit-test the agent hooks (pre/post/stop)
 	python3 scripts/harness/test_hook.py
+	python3 scripts/harness/test_red_issue.py

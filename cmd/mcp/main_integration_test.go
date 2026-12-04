@@ -71,6 +71,7 @@ func TestMCPAgainstPostgres_ReadsWhatTheAPIWroteAndNeverWrites(t *testing.T) {
 		t.Fatalf("get_payment_authorization: err=%v res=%+v", err, res)
 	}
 	got := res.StructuredContent.(map[string]any)
+	got = plainJSON(t, got) // numbers as float64 (go-sdk 1.9)
 	if got["state"] != "AUTHORIZED" || got["checkoutSessionId"] != "cs-it-1" || got["totalMinor"] != 5000.0 {
 		t.Fatalf("authorization = %v", got)
 	}
