@@ -145,7 +145,10 @@ func (c *Client) post(ctx context.Context, path, key string, body, out any) erro
 	if err != nil {
 		return fmt.Errorf("encode provider request: %w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base.JoinPath(path).String(), bytes.NewReader(raw))
+	// G125 (gosec, Go 1.27.5): every caller passes a constant path or one whose
+	// variable segment went through url.PathEscape, so JoinPath cannot be steered
+	// out of the provider's base path.
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base.JoinPath(path).String(), bytes.NewReader(raw)) //nolint:gosec // G125: path segments are constants or url.PathEscape'd ids
 	if err != nil {
 		return fmt.Errorf("build provider request: %w", err)
 	}
