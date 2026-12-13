@@ -13,6 +13,7 @@ import (
 	"time"
 
 	inboundhttp "github.com/IQVO/customer-payments/internal/adapters/inbound/http"
+	"github.com/IQVO/customer-payments/internal/application/usecases"
 )
 
 func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -208,6 +209,18 @@ func TestRefundsEnabled(t *testing.T) {
 		env := func(string) string { return tc.raw }
 		if got := refundsEnabled(env, quiet()); got != tc.want {
 			t.Errorf("REFUNDS_ENABLED=%q = %v, want %v", tc.raw, got, tc.want)
+		}
+	}
+}
+
+func TestParseLostShipmentGrace(t *testing.T) {
+	d := usecases.DefaultLostShipmentGrace
+	for raw, want := range map[string]time.Duration{
+		"": d, "2h": 2 * time.Hour, "90": 90 * time.Second, "23h59m": 23*time.Hour + 59*time.Minute,
+		"24h": d, "48h": d, "0": d, "-1h": d, "junk": d,
+	} {
+		if got := parseLostShipmentGrace(raw, quiet()); got != want {
+			t.Fatalf("%q = %v, want %v", raw, got, want)
 		}
 	}
 }

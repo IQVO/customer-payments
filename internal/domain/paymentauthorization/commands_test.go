@@ -96,6 +96,54 @@ func TestReleaseRefusals(t *testing.T) {
 	wantErr(t, err, shared.ErrValidation)
 }
 
+func TestReleaseOnLostBeforeShipment(t *testing.T) {
+	p := newAuth(t)
+	events, err := p.Release(1, pa.ReasonLost, t0.Add(time.Hour))
+	mustEvents(t, events, err, "PaymentReleased")
+	e := events[0].(pa.PaymentReleased)
+	if e.Reason != "LOST" || e.GroupNo != 1 || e.AmountMinor != 7000 || e.OrderID != "" {
+		t.Errorf("event = %+v", e)
+	}
+	if a, _ := p.Allocation(1); a.State != pa.AllocReleased || a.CapturedMinor != 0 {
+		t.Errorf("allocation = %+v", a)
+	}
+	if p.State() != pa.StateAuthorized {
+		t.Errorf("state = %s, want AUTHORIZED while group 2 is pending", p.State())
+	}
+	v := p.Version()
+	if events, err = p.Release(1, pa.ReasonLost, t0); err != nil || len(events) != 0 || p.Version() != v {
+		t.Errorf("repeat release = %v %v version %d->%d", events, err, v, p.Version())
+	}
+	// A shipment that shows up after the release can no longer be captured.
+	_, err = p.Capture(1, 7000, []string{"TRK-1"}, "cap", t0.Add(2*time.Hour))
+	wantErr(t, err, shared.ErrIllegalTransition)
+}
+
+func TestReleaseAsLostRefusesACapturedGroup(t *testing.T) {
+	p := newAuth(t)
+	capture(t, p, 1, 7000)
+	v := p.Version()
+	_, err := p.Release(1, pa.ReasonLost, t0)
+	wantErr(t, err, shared.ErrIllegalTransition)
+	if p.Version() != v {
+		t.Errorf("version moved %d->%d on a refused release", v, p.Version())
+	}
+	if a, _ := p.Allocation(1); a.State != pa.AllocCaptured {
+		t.Errorf("allocation = %+v", a)
+	}
+}
+
+func TestReleaseAsLostRefusesAVoidedAuthorization(t *testing.T) {
+	p := newAuth(t)
+	if _, err := p.Void(t0); err != nil {
+		t.Fatal(err)
+	}
+	// Void released both pending groups: a repeat is a no-op, not an error.
+	if events, err := p.Release(1, pa.ReasonLost, t0); err != nil || len(events) != 0 {
+		t.Errorf("release of a voided group = %v %v", events, err)
+	}
+}
+
 func TestReleaseAfterCapturedGroupDoesNotChangeCapturedState(t *testing.T) {
 	p := newAuth(t)
 	capture(t, p, 1, 7000)

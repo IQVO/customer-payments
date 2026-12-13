@@ -17,6 +17,7 @@ func TestGoldenAuthorizationEvents(t *testing.T) {
 		{"PaymentAuthorized", "paymentauthorization", "PaymentAuthorized", authorized()},
 		{"PaymentCaptured", "paymentauthorization", "PaymentCaptured", captured()},
 		{"PaymentReleased", "paymentauthorization", "PaymentReleased", released()},
+		{"PaymentReleasedLost", "paymentauthorization", "PaymentReleased", releasedLost()},
 		{"PaymentReleasedUnbound", "paymentauthorization", "PaymentReleased", releasedUnbound()},
 		{"PaymentAuthorizationExpired", "paymentauthorization", "PaymentAuthorizationExpired", expired()},
 		{"PaymentDeclined", "paymentauthorization", "PaymentDeclined", declined()},

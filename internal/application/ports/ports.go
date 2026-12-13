@@ -88,6 +88,13 @@ type ParkedFacts interface {
 	// Unescalated returns up to limit facts parked at or before the instant
 	// that were not escalated yet, oldest first.
 	Unescalated(ctx context.Context, parkedBy time.Time, limit int) ([]parked.Fact, error)
+	// LostWaiting returns up to limit LOST facts parked at or before the
+	// instant that were not escalated yet, oldest first: packages declared
+	// lost whose shipment news never arrived.
+	LostWaiting(ctx context.Context, parkedBy time.Time, limit int) ([]parked.Fact, error)
+	// Delete removes one fact; ErrNotFound when it is not stored (another
+	// writer took it).
+	Delete(ctx context.Context, eventID string) error
 	// MarkEscalated records that the fact was dead-lettered.
 	MarkEscalated(ctx context.Context, eventID string, at time.Time) error
 	// Purge deletes the facts parked at or before the instant and returns how

@@ -90,8 +90,9 @@ expires the authorization and raises `PaymentDeclined` with reason `REAUTH_DECLI
 | --- | --- | --- |
 | Bind on `CheckoutCompleted` | bind the order, then apply the parked facts | `BindOrder` |
 | Capture on shipment | `FulfillmentShipped`: capture the group, store tracking numbers | `PaymentCaptured` |
-| Release on cancellation / unsourceable | release the group, shrink or void the hold | `PaymentReleased` (`CANCELLED`, `UNSOURCEABLE`) |
+| Release on cancellation / unsourceable | release the group, shrink or void the hold | `PaymentReleased` (`CANCELLED`, `UNSOURCEABLE`; `LOST` by the policy below) |
 | `reauthorize-before-expiry` | 24 h before `expiresAt` renew the pending amount | `PaymentReauthorized`, or expire + `PaymentDeclined` (`REAUTH_DECLINED`) |
+| `release-on-lost-before-shipment` | a `PackageLost` fact waited `LOST_SHIPMENT_GRACE` for a shipment that never came and one group is pending: release it | `PaymentReleased` (`LOST`) |
 | `void-unbound-authorizations` | no order after 24 h: void | `PaymentReleased` (`VOIDED`) |
 | Idempotent consumption | inbox on the CloudEvents `id`; deterministic provider keys | a replay never moves money twice |
 

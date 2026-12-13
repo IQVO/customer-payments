@@ -39,6 +39,10 @@ func released() pa.PaymentReleased {
 	return pa.PaymentReleased{Header: hdr(2), AuthorizationID: "pay-1", OrderID: "ord-1", GroupNo: 2, AmountMinor: 3000, Reason: pa.ReasonCancelled}
 }
 
+func releasedLost() pa.PaymentReleased {
+	return pa.PaymentReleased{Header: hdr(2), AuthorizationID: "pay-1", OrderID: "ord-1", GroupNo: 1, AmountMinor: 7000, Reason: pa.ReasonLost}
+}
+
 func releasedUnbound() pa.PaymentReleased {
 	return pa.PaymentReleased{Header: hdr(2), AuthorizationID: "pay-1", GroupNo: 2, AmountMinor: 3000, Reason: pa.ReasonVoided}
 }

@@ -80,6 +80,29 @@ func parkedFact(eventID, order string, m int) parked.Fact {
 	}
 }
 
+// testLostWaiting runs against the parked lost fact `lost` (ev-2, parked at
+// minute 5) and leaves the store as it found it.
+func testLostWaiting(t *testing.T, e Env, lost parked.Fact) {
+	waiting, err := e.Parked.LostWaiting(ctx(), at(10), 10)
+	fatalIf(t, err, "lost waiting")
+	if len(waiting) != 1 || waiting[0].EventID != "ev-2" || waiting[0].Kind != parked.Lost {
+		t.Fatalf("lost waiting = %+v", waiting)
+	}
+	if early, _ := e.Parked.LostWaiting(ctx(), at(4), 10); len(early) != 0 {
+		t.Fatalf("lost waiting before its parking time = %+v", early)
+	}
+	if capped, _ := e.Parked.LostWaiting(ctx(), at(10), 0); len(capped) != 0 {
+		t.Fatalf("lost waiting with limit 0 = %+v", capped)
+	}
+	fatalIf(t, e.Parked.MarkEscalated(ctx(), "ev-2", at(6)), "escalate lost")
+	if esc, _ := e.Parked.LostWaiting(ctx(), at(10), 10); len(esc) != 0 {
+		t.Fatalf("an escalated lost fact is still waiting: %+v", esc)
+	}
+	fatalIf(t, e.Parked.Delete(ctx(), "ev-2"), "delete")
+	wantErr(t, e.Parked.Delete(ctx(), "ev-2"), ports.ErrNotFound)
+	fatalIf(t, e.Parked.Park(ctx(), lost), "park lost again")
+}
+
 func testParked(t *testing.T, e Env) {
 	fatalIf(t, e.Parked.Park(ctx(), parkedFact("ev-1", "ord-1", 0)), "park")
 	fatalIf(t, e.Parked.Park(ctx(), parkedFact("ev-1", "ord-1", 9)), "park again")
@@ -101,6 +124,7 @@ func testParked(t *testing.T, e Env) {
 	if len(old) != 1 || old[0].EventID != "ev-3" {
 		t.Fatalf("after escalation = %+v", old)
 	}
+	testLostWaiting(t, e, late)
 	taken, err := e.Parked.TakeForOrder(ctx(), "ord-1")
 	fatalIf(t, err, "take")
 	if len(taken) != 2 || taken[0].EventID != "ev-1" || taken[1].Kind != parked.Lost || taken[0].EscalatedAt.IsZero() {

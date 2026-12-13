@@ -143,6 +143,16 @@ Source: `internal/application/usecases/facts.go` (`refundPackage`), `refund.go`
 (`openRefund`, `settleRefund`), `internal/domain/refund`. A provider outage leaves the
 refund `REQUESTED` and the `process-requested-refunds` policy retries it.
 
+**A lost package whose shipment news never arrived**
+([ADR 0009](/docs/adr/0009-release-the-hold-when-a-package-is-lost-before-its-shipment)):
+no capture carries the tracking number, so the `PackageLost` fact waits parked. Nothing was
+captured, so there is nothing to refund: after `LOST_SHIPMENT_GRACE` (6 h) the policy
+`ReleaseOnLostBeforeShipment` releases the order's single `PENDING` group (reason `LOST`),
+shrinks or voids the provider hold (keys `reduce|void:<id>:<group>:lost`), raises
+`PaymentReleased` and deletes the fact in one transaction. With several pending groups the
+fact keeps waiting and escalates after 24 h. A `FulfillmentShipped` that arrives afterwards
+for the released group is logged (WARN) and ignored, never dead-lettered.
+
 ## 6. An authorization is re-authorized before it expires
 
 ```mermaid

@@ -116,6 +116,11 @@ func registerPolicySteps(sc *godog.ScenarioContext, get func() *world) {
 		get().handled, get().policyErr = n, err
 		return get().policyErr
 	})
+	sc.Step(`^the lost-before-shipment policy runs$`, func() error {
+		n, err := (usecases.ReleaseOnLostBeforeShipment{Deps: get().deps}).Execute(context.Background())
+		get().handled, get().policyErr = n, err
+		return get().policyErr
+	})
 	sc.Step(`^(\d+) authorizations? (?:was|were) handled$`, func(want int) error {
 		if get().handled != want {
 			return fmt.Errorf("handled = %d, want %d", get().handled, want)

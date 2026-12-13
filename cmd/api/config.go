@@ -11,6 +11,8 @@ import (
 
 	outboxrelay "github.com/IQVO/customer-payments/internal/adapters/outbound/outbox"
 	"github.com/IQVO/customer-payments/internal/adapters/outbound/telemetry"
+	"github.com/IQVO/customer-payments/internal/application/parked"
+	"github.com/IQVO/customer-payments/internal/application/usecases"
 )
 
 // Boot errors for the variables the context cannot run without. Each message
@@ -160,6 +162,29 @@ func getenv(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// parseLostShipmentGrace reads LOST_SHIPMENT_GRACE (Go duration or plain
+// seconds): how long a PackageLost fact waits for its shipment news before the
+// hold is released (ADR 0009). It must stay below parked.EscalateAfter, or the
+// escalation would win; unset, malformed, non-positive or too long = the
+// default.
+func parseLostShipmentGrace(raw string, logger *slog.Logger) time.Duration {
+	if raw == "" {
+		return usecases.DefaultLostShipmentGrace
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil {
+		if secs, serr := strconv.ParseFloat(raw, 64); serr == nil {
+			d, err = time.Duration(secs*float64(time.Second)), nil
+		}
+	}
+	if err != nil || d <= 0 || d >= parked.EscalateAfter {
+		logger.Warn("invalid LOST_SHIPMENT_GRACE; using the default (it must be positive and below the 24 h escalation)",
+			"value", raw, "default", usecases.DefaultLostShipmentGrace)
+		return usecases.DefaultLostShipmentGrace
+	}
+	return d
 }
 
 // parsePolicyInterval reads POLICY_INTERVAL (Go duration or plain seconds):

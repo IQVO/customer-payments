@@ -1,10 +1,13 @@
 package kafka_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 
 	kafkaconsumer "github.com/IQVO/customer-payments/internal/adapters/inbound/kafka"
+	"github.com/IQVO/customer-payments/internal/adapters/outbound/memory"
+	"github.com/IQVO/customer-payments/internal/application/usecases"
 )
 
 func TestCheckoutCompletedBindsAndShipmentCaptures(t *testing.T) {
@@ -138,5 +141,39 @@ func TestProviderOutageIsTransient(t *testing.T) {
 	err := r.handle(r.sourcing, shipped(t, "e2", 1, "T1"))
 	if err == nil || errors.Is(err, kafkaconsumer.ErrPoison) {
 		t.Fatalf("err = %v, want a transient error", err)
+	}
+}
+
+// A package lost before any shipment news is released by the policy; the
+// shipment that shows up afterwards is a logged no-op, never a dead letter.
+func TestLateShipmentAfterALostReleaseIsNotDeadLettered(t *testing.T) {
+	r := newRig(t)
+	id := r.authorize()
+	if err := r.handle(r.checkout, completed(t, "e1", id)); err != nil {
+		t.Fatal(err)
+	}
+	cancelled := message(t, "e2", kafkaconsumer.TypeFulfillmentCancelled, map[string]any{"orderId": "ord-1", "groupNo": 2, "reason": "CUSTOMER_REQUEST"})
+	if err := r.handle(r.sourcing, cancelled); err != nil {
+		t.Fatal(err)
+	}
+	lost := message(t, "e3", kafkaconsumer.TypePackageLost, map[string]any{"trackingNumber": "TRK1", "orderId": "ord-1", "declaredAt": t0})
+	if err := r.handle(r.shipping, lost); err != nil {
+		t.Fatal(err)
+	}
+	r.deps.Clock.(*memory.Clock).Advance(usecases.DefaultLostShipmentGrace)
+	if n, err := (usecases.ReleaseOnLostBeforeShipment{Deps: r.deps}).Execute(context.Background()); err != nil || n != 1 {
+		t.Fatalf("policy = %d %v", n, err)
+	}
+	if got := r.state(id); got != "RELEASED" {
+		t.Fatalf("state = %s", got)
+	}
+	if err := r.handle(r.sourcing, shipped(t, "e4", 1, "TRK1")); err != nil {
+		t.Fatalf("late shipment = %v, want nil (no dead letter)", err)
+	}
+	if c := r.store.Counts(); c.Refunds != 0 || c.Parked != 0 {
+		t.Errorf("counts = %+v, want no refund and nothing parked", c)
+	}
+	if got := r.state(id); got != "RELEASED" {
+		t.Errorf("state after the late shipment = %s", got)
 	}
 }

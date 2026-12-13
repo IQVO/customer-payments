@@ -60,6 +60,7 @@ ENABLE_EVERYTHING = BASE + [
     "--set", "ingress.enabled=true",
     "--set", "config.outboxRelayInterval=2s",
     "--set", "config.policyInterval=3s",
+    "--set", "config.lostShipmentGrace=4h",
     "--set", "config.shutdownDrainDelay=5s",
     "--set", "database.migrationsUrl=postgres://u@example.invalid:5432/direct",
 ]
@@ -75,7 +76,7 @@ ENABLE_ALL_COMPONENTS = ENABLE_EVERYTHING + [
 # The MCP server is read-only: no Kafka, no outbox relay, no consumers, no
 # policy loop, no payment provider.
 MCP_STRAY = {
-    "KAFKA_BROKERS", "OUTBOX_RELAY_INTERVAL", "OUTBOX_MAX_ATTEMPTS", "POLICY_INTERVAL",
+    "KAFKA_BROKERS", "OUTBOX_RELAY_INTERVAL", "OUTBOX_MAX_ATTEMPTS", "POLICY_INTERVAL", "LOST_SHIPMENT_GRACE",
     "PAYMENT_PROVIDER_URL",
     "CHECKOUT_CONSUMER_GROUP", "ORDER_SOURCING_CONSUMER_GROUP", "SHIPPING_AND_TRACKING_CONSUMER_GROUP",
 }
@@ -91,7 +92,7 @@ API_ENV = (
     "HTTP_ADDR", "LOG_LEVEL", "DATABASE_URL", "MIGRATIONS_DATABASE_URL", "KAFKA_BROKERS",
     "PAYMENT_PROVIDER_URL",
     "CHECKOUT_CONSUMER_GROUP", "ORDER_SOURCING_CONSUMER_GROUP", "SHIPPING_AND_TRACKING_CONSUMER_GROUP",
-    "OUTBOX_RELAY_INTERVAL", "POLICY_INTERVAL", "OUTBOX_MAX_ATTEMPTS", "SHUTDOWN_DRAIN_DELAY",
+    "OUTBOX_RELAY_INTERVAL", "POLICY_INTERVAL", "LOST_SHIPMENT_GRACE", "OUTBOX_MAX_ATTEMPTS", "SHUTDOWN_DRAIN_DELAY",
     "SERVICE_VERSION", "ENVIRONMENT", "OTEL_SERVICE_NAME", "OTEL_EXPORTER_OTLP_ENDPOINT",
 )
 
@@ -199,7 +200,7 @@ def check_components(docs: list[dict], failures: list[str]) -> None:
     duplicates = sorted({n for n in api_env if api_env.count(n) > 1})
     if duplicates:
         failures.append(f"the api Deployment renders env vars twice: {duplicates}")
-    for name, want in (("OUTBOX_RELAY_INTERVAL", "2s"), ("POLICY_INTERVAL", "3s"), ("SHUTDOWN_DRAIN_DELAY", "5s")):
+    for name, want in (("OUTBOX_RELAY_INTERVAL", "2s"), ("POLICY_INTERVAL", "3s"), ("LOST_SHIPMENT_GRACE", "4h"), ("SHUTDOWN_DRAIN_DELAY", "5s")):
         if env_value(api, name) != want:
             failures.append(f"the api Deployment renders {name}={env_value(api, name)!r}, want {want!r}")
 
@@ -298,7 +299,7 @@ def main() -> int:
         failures.append(f"optional templates rendered with default values: {stray}")
     dep = next(d for d in defaults if d.get("kind") == "Deployment")
     names = env_names(dep)
-    off = {"OUTBOX_RELAY_INTERVAL", "POLICY_INTERVAL", "SHUTDOWN_DRAIN_DELAY"}
+    off = {"OUTBOX_RELAY_INTERVAL", "POLICY_INTERVAL", "LOST_SHIPMENT_GRACE", "SHUTDOWN_DRAIN_DELAY"}
     if off & set(names):
         failures.append(f"these must be off with default values: {sorted(off & set(names))}")
     for want in ("KAFKA_BROKERS", "PAYMENT_PROVIDER_URL", *(k for k in API_ENV if k.endswith("_CONSUMER_GROUP"))):
