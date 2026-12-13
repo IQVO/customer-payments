@@ -644,6 +644,7 @@ components:
           - UNSOURCEABLE
           - VOIDED
           - EXPIRED
+          - LOST
       description: Wire payload (CloudEvents `data`, camelCase).
     PaymentReleasedEvent:
       type: object

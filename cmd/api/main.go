@@ -180,6 +180,7 @@ func buildAdapters(ctx context.Context, rt runtimeEnv, logger *slog.Logger) (ada
 		Parked: postgres.NewParkedFacts(pool), Inbox: postgres.NewInbox(pool), Outbox: outbox,
 		UoW: postgres.NewUnitOfWork(pool), Clock: ad.clock, IDs: ad.ids, Provider: client,
 		Escalator: outboundkafka.Escalator{W: ad.writer}, Log: logger,
+		LostShipmentGrace: parseLostShipmentGrace(os.Getenv("LOST_SHIPMENT_GRACE"), logger),
 	}
 	return ad, func() {
 		if err := ad.writer.Close(); err != nil {

@@ -75,11 +75,12 @@ func (p *PaymentAuthorization) Capture(groupNo int, amountMinor int64, trackings
 }
 
 // Release lets a pending allocation go (ReleaseAllocation); the reason is
-// ReasonCancelled or ReasonUnsourceable. Releasing a released group changes
-// nothing; a captured group cannot be released.
+// ReasonCancelled, ReasonUnsourceable or ReasonLost (the package was declared
+// lost before its shipment was ever captured). Releasing a released group
+// changes nothing; a captured group cannot be released.
 func (p *PaymentAuthorization) Release(groupNo int, reason string, now time.Time) ([]shared.Event, error) {
-	if reason != ReasonCancelled && reason != ReasonUnsourceable {
-		return nil, shared.Invalid("release reason %q is not CANCELLED or UNSOURCEABLE", reason)
+	if reason != ReasonCancelled && reason != ReasonUnsourceable && reason != ReasonLost {
+		return nil, shared.Invalid("release reason %q is not CANCELLED, UNSOURCEABLE or LOST", reason)
 	}
 	i, err := p.index(groupNo)
 	if err != nil {

@@ -20,7 +20,7 @@ shows how the events relate to the aggregates and flows.
 | `PaymentAuthorized` | PaymentAuthorization | `AuthorizePayment` | none |
 | `PaymentDeclined` | PaymentAuthorization | `AuthorizePayment`, `ReauthorizeBeforeExpiry` | provider code (`CARD_DECLINED` ...) or `REAUTH_DECLINED` |
 | `PaymentCaptured` | PaymentAuthorization | capture of a shipped group | none |
-| `PaymentReleased` | PaymentAuthorization | release of a group, or `VoidAuthorization` | `CANCELLED`, `UNSOURCEABLE`, `VOIDED`, `EXPIRED` |
+| `PaymentReleased` | PaymentAuthorization | release of a group, or `VoidAuthorization` | `CANCELLED`, `UNSOURCEABLE`, `VOIDED`, `EXPIRED`, `LOST` |
 | `PaymentAuthorizationExpired` | PaymentAuthorization | expiry (lapsed hold or declined re-authorization) | none |
 | `PaymentReauthorized` | PaymentAuthorization | `ReauthorizeBeforeExpiry` | none |
 | `RefundIssued` | Refund | `RequestRefund`, `RetryRefund`, `ProcessRequestedRefunds`, lost / returned policies | reasons `LOST`, `RETURNED_TO_SENDER`, `MANUAL` |

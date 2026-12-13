@@ -91,7 +91,7 @@ Specified in `apis/asyncapi.yaml`:
 | `retailnetwork.customer-payments.events` | publishes (via the transactional outbox) | `PaymentAuthorized`, `PaymentCaptured`, `PaymentReleased`, `PaymentAuthorizationExpired`, `PaymentDeclined`, `PaymentReauthorized`, `RefundIssued`, `RefundFailed` |
 | `retailnetwork.checkout.events` | consumes | `CheckoutCompleted` |
 | `retailnetwork.order-sourcing.events` | consumes | `FulfillmentShipped`, `FulfillmentCancelled`, `FulfillmentUnsourceable` |
-| `retailnetwork.shipping-and-tracking.events` | consumes | `PackageLost`, `PackageReturned` |
+| `retailnetwork.shipping-and-tracking.events` | consumes | `PackageLost` (a refund once captured; a hold release with `PaymentReleased` reason `LOST` when its shipment never arrived, [ADR 0009](docs/adr/0009-release-the-hold-when-a-package-is-lost-before-its-shipment.md)), `PackageReturned` |
 
 Captures, releases and re-authorizations arrive as Kafka events or run in the policy loop — never as REST writes. Facts still travel only as CloudEvents on Kafka; MCP carries tools, A2A carries delegation, never data sync.
 

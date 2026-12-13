@@ -7,6 +7,7 @@ import (
 	"github.com/IQVO/customer-payments/internal/application/parked"
 	"github.com/IQVO/customer-payments/internal/application/ports"
 	"github.com/IQVO/customer-payments/internal/application/provider"
+	"github.com/IQVO/customer-payments/internal/domain/paymentauthorization"
 	"github.com/IQVO/customer-payments/internal/domain/shared"
 )
 
@@ -112,6 +113,83 @@ func (u VoidUnboundAuthorizations) Execute(ctx context.Context) (int, error) {
 	return handled, nil
 }
 
+// ReleaseOnLostBeforeShipment is the policy ReleaseOnLostBeforeShipment (ADR
+// 0009): a PackageLost fact whose shipment news never arrived within
+// LostShipmentGrace means nothing was captured, so there is nothing to refund:
+// the hold of the order's only pending allocation is let go (PaymentReleased
+// {reason: LOST}) and the fact is deleted in the same unit of work. Anything
+// it cannot resolve (unbound order, authorization no longer live, no or
+// several pending groups) stays parked and keeps its 24 h escalation.
+type ReleaseOnLostBeforeShipment struct{ Deps }
+
+// Execute handles one batch and returns how many facts it resolved.
+func (u ReleaseOnLostBeforeShipment) Execute(ctx context.Context) (int, error) {
+	facts, err := u.Parked.LostWaiting(ctx, u.now().Add(-u.lostShipmentGrace()), batchSize)
+	if err != nil {
+		return 0, err
+	}
+	handled := 0
+	for _, f := range facts {
+		released, err := transact(ctx, u.UoW, commandAttempts, func(ctx context.Context) (bool, error) {
+			return u.releaseLost(ctx, f)
+		})
+		switch {
+		case err == nil:
+			if released {
+				handled++
+			}
+		case skippable(err):
+			u.logger().WarnContext(ctx, "release of a lost package skipped", "order_id", sanitizeLog(f.OrderID),
+				"event_id", sanitizeLog(f.EventID), "error", sanitizeErr(err))
+		default:
+			return handled, err
+		}
+	}
+	return handled, nil
+}
+
+func (u ReleaseOnLostBeforeShipment) releaseLost(ctx context.Context, f parked.Fact) (bool, error) {
+	p, err := u.Authorizations.FindByOrder(ctx, f.OrderID)
+	if errors.Is(err, ports.ErrNotFound) || err == nil && !p.Live() {
+		return false, nil // unbound or finished: the escalation stays the way out
+	}
+	if err != nil {
+		return false, err
+	}
+	if len(f.TrackingNumbers) == 1 {
+		if _, carried := p.GroupOfTracking(f.TrackingNumbers[0]); carried {
+			return false, nil // a capture carries it: the refund replay handles it
+		}
+	}
+	var pending []int
+	for _, a := range p.Allocations() {
+		if a.State == paymentauthorization.AllocPending {
+			pending = append(pending, a.GroupNo)
+		}
+	}
+	if len(pending) != 1 {
+		return false, nil // phase 1 only resolves the single pending group
+	}
+	if err := u.releaseGroup(ctx, p, pending[0], paymentauthorization.ReasonLost); err != nil {
+		return false, err
+	}
+	if err := u.Parked.Delete(ctx, f.EventID); err != nil {
+		return false, err
+	}
+	u.logger().InfoContext(ctx, "hold released: package lost before its shipment news arrived",
+		"order_id", sanitizeLog(f.OrderID), "group_no", pending[0], "event_id", sanitizeLog(f.EventID))
+	return true, nil
+}
+
+// escalationText is the ALERT text of a fact dead-lettered after 24 h.
+func escalationText(f parked.Fact) string {
+	switch f.Kind {
+	case parked.Lost, parked.Returned:
+		return "ALERT package fact not applied after 24 h (order not bound, or no capture carries its tracking number); dead-lettered"
+	}
+	return "ALERT fact for an unbound order dead-lettered"
+}
+
 // MaintainParkedFacts is the housekeeping of ParkedFulfillmentFacts: facts
 // still unbound after parked.EscalateAfter are dead-lettered WITH an alert,
 // never dropped (S4); facts older than parked.Retention are purged (H10).
@@ -150,7 +228,7 @@ func (u MaintainParkedFacts) escalate(ctx context.Context, f parked.Fact) error 
 	if err := u.Escalator.Escalate(ctx, f); err != nil {
 		return err
 	}
-	u.logger().ErrorContext(ctx, "ALERT fact for an unbound order dead-lettered",
+	u.logger().ErrorContext(ctx, escalationText(f),
 		"order_id", sanitizeLog(f.OrderID), "kind", sanitizeLog(string(f.Kind)), "event_id", sanitizeLog(f.EventID))
 	return u.Parked.MarkEscalated(ctx, f.EventID, u.now())
 }

@@ -85,6 +85,10 @@ spec:
             - name: POLICY_INTERVAL
               value: {{ .Values.config.policyInterval | quote }}
             {{- end }}
+            {{- if ne (toString .Values.config.lostShipmentGrace) "" }}
+            - name: LOST_SHIPMENT_GRACE
+              value: {{ .Values.config.lostShipmentGrace | quote }}
+            {{- end }}
             # The relay excludes a row after this many failures (0 = unlimited).
             - name: OUTBOX_MAX_ATTEMPTS
               value: {{ .Values.config.outboxMaxAttempts | quote }}

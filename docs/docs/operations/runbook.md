@@ -108,7 +108,7 @@ the cause is fixed (the inbox makes a duplicate harmless).
 
 ## Policy loop (the sweepers)
 
-`cmd/api` runs one loop every `POLICY_INTERVAL` (5 s) over four passes, each
+`cmd/api` runs one loop every `POLICY_INTERVAL` (5 s) over five passes, each
 bounded to 200 rows and independent (a failing pass is logged and retried at
 the next tick):
 
@@ -117,7 +117,8 @@ the next tick):
 | `reauthorize-before-expiry` | live authorizations within 24 h of `expires_at` | new provider hold (`PaymentReauthorized`); a decline expires it and raises `PaymentDeclined` with reason `REAUTH_DECLINED`; an already-lapsed hold expires without asking the provider |
 | `void-unbound-authorizations` | `AUTHORIZED` authorizations with no `order_id` after 24 h | voided (the backstop for a checkout that never completed) |
 | `process-requested-refunds` | refunds still `REQUESTED` after 30 s (a provider outage during the request) | settles them against the provider |
-| `maintain-parked-facts` | facts parked more than 24 h | published to `retailnetwork.customer-payments.unbound-facts.dlq` with an `ALERT fact for an unbound order dead-lettered` ERROR line; facts older than the retention (30 days) are purged |
+| `release-on-lost-before-shipment` | `PackageLost` facts parked more than `LOST_SHIPMENT_GRACE` (6 h) whose order is bound and has exactly one pending group | releases that group (`PaymentReleased`, reason `LOST`; hold reduced or voided with key `...:lost`) and deletes the fact; INFO `hold released: package lost before its shipment news arrived`. Anything else stays parked and escalates. A release cannot be undone: a late `FulfillmentShipped` only logs WARN `shipment ignored: the group was released before it shipped` |
+| `maintain-parked-facts` | facts parked more than 24 h | published to `retailnetwork.customer-payments.unbound-facts.dlq` with an `ALERT fact for an unbound order dead-lettered` ERROR line (`ALERT package fact not applied after 24 h ...` for a lost or returned fact); facts older than the retention (30 days) are purged |
 
 ## Runtime shape (api Deployment: REST, outbox relay, consumers, policy loop)
 
@@ -243,6 +244,7 @@ the subset marked •):
 | `SHIPPING_AND_TRACKING_CONSUMER_GROUP` | `config.shippingAndTrackingConsumerGroup` | required | e.g. `customer-payments-shipping-and-tracking` |
 | `OUTBOX_RELAY_INTERVAL` | `config.outboxRelayInterval` | `1s` | Go duration or plain seconds |
 | `POLICY_INTERVAL` | `config.policyInterval` | `5s` | how often the re-authorization policy loop runs |
+| `LOST_SHIPMENT_GRACE` | `config.lostShipmentGrace` | `6h` | wait before a lost package with no shipment news releases its hold; positive, below 24 h |
 | `OUTBOX_MAX_ATTEMPTS` | `config.outboxMaxAttempts` | `20` | failures before the relay excludes a row; `0` = unlimited |
 | `SHUTDOWN_DRAIN_DELAY` | `config.shutdownDrainDelay` | `5s` | wait after `/readyz` flips before the listener closes; `0` disables |
 | `MCP_ADDR` | `mcp.httpAddr` | `:8090` | mcp only: listen address of the Streamable HTTP server |

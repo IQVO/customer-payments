@@ -31,6 +31,7 @@ adapter maps them to problem slugs ([API overview](/docs/api-reference)).
 | `Consumer.CheckoutCompleted` (bind) | `CheckoutCompleted` | Kafka `retailnetwork.checkout.events` | none itself; applies parked facts |
 | `Consumer.ApplyFact`: capture | `FulfillmentShipped` | Kafka `retailnetwork.order-sourcing.events` | `PaymentCaptured` |
 | `Consumer.ApplyFact`: release | `FulfillmentCancelled`, `FulfillmentUnsourceable` | Kafka `retailnetwork.order-sourcing.events` | `PaymentReleased` (`CANCELLED` / `UNSOURCEABLE`) |
+| `ReleaseOnLostBeforeShipment` (policy) | a parked `PackageLost` with no shipment after 6 h | clock | `PaymentReleased` (`LOST`) |
 | `Consumer.ApplyFact`: refund package | `PackageLost`, `PackageReturned` | Kafka `retailnetwork.shipping-and-tracking.events` | `RefundIssued` or `RefundFailed` |
 | `ReauthorizeBeforeExpiry` | clock | policy loop | `PaymentReauthorized`, or `PaymentDeclined` (`REAUTH_DECLINED`) |
 | `ProcessRequestedRefunds` | clock | policy loop | `RefundIssued` or `RefundFailed` |
@@ -130,7 +131,8 @@ If the order has no authorization yet, the fact is **parked**.
 - *Refund package* (`PackageLost`, `PackageReturned`): the group that carried the
   tracking number is found (if no capture carries it yet the fact waits, parked);
   the amount is the group's captured amount less refunds already requested or made;
-  nothing left is a no-op; an over-refund is skipped with a WARN.
+  nothing left is a no-op; an over-refund is skipped with a WARN. A `FulfillmentShipped`
+  for a group that was already released is a WARN no-op (ADR 0009), not a dead letter.
 
 ## Policies (clock-driven, every `POLICY_INTERVAL`)
 
@@ -147,6 +149,12 @@ If the order has no authorization yet, the fact is **parked**.
   authorizations with no `orderId` older than `UnboundVoidAfter` (24 h) are voided.
 - **ProcessRequestedRefunds** (`process-requested-refunds`): refunds `REQUESTED`
   for more than 30 s are settled against the provider.
+- **ReleaseOnLostBeforeShipment** (`release-on-lost-before-shipment`, ADR 0009): a
+  `LOST` fact parked for `LostShipmentGrace` (`LOST_SHIPMENT_GRACE`, 6 h, below the 24 h
+  escalation) whose tracking number no capture carries: if the bound, live order has
+  exactly one `PENDING` allocation it is released with reason `LOST` (hold reduced or
+  voided with key `...:lost`) and the fact is deleted in the same unit of work;
+  otherwise the fact is left to the escalation. Runs before `maintain-parked-facts`.
 - **MaintainParkedFacts** (`maintain-parked-facts`): facts parked longer than 24 h
   are published to `retailnetwork.customer-payments.unbound-facts.dlq` with an
   `ALERT fact for an unbound order dead-lettered` ERROR; facts older than 30 days are

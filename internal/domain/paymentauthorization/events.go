@@ -6,12 +6,15 @@ import (
 	"github.com/IQVO/customer-payments/internal/domain/shared"
 )
 
-// The reasons of PaymentReleased (H5, H1).
+// The reasons of PaymentReleased (H5, H1, ADR 0009). ReasonLost is a group
+// whose package was declared lost before any shipment news arrived: nothing
+// was captured, so the hold is let go instead of refunded.
 const (
 	ReasonCancelled    = "CANCELLED"
 	ReasonUnsourceable = "UNSOURCEABLE"
 	ReasonVoided       = "VOIDED"
 	ReasonExpired      = "EXPIRED"
+	ReasonLost         = "LOST"
 )
 
 // ReasonReauthDeclined is the PaymentDeclined reason of a declined

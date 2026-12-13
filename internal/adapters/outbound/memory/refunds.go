@@ -153,6 +153,28 @@ func (p *ParkedFacts) Count(ctx context.Context) (int, error) {
 	return len(p.s.parked), nil
 }
 
+// LostWaiting implements ports.ParkedFacts.
+func (p *ParkedFacts) LostWaiting(ctx context.Context, parkedBy time.Time, limit int) ([]parked.Fact, error) {
+	defer p.s.enter(ctx)()
+	out := p.sorted(func(f parked.Fact) bool {
+		return f.Kind == parked.Lost && f.EscalatedAt.IsZero() && !f.ParkedAt.After(parkedBy)
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// Delete implements ports.ParkedFacts.
+func (p *ParkedFacts) Delete(ctx context.Context, eventID string) error {
+	defer p.s.enter(ctx)()
+	if _, ok := p.s.parked[eventID]; !ok {
+		return fmt.Errorf("parked fact %s: %w", eventID, ports.ErrNotFound)
+	}
+	delete(p.s.parked, eventID)
+	return nil
+}
+
 // Unescalated implements ports.ParkedFacts.
 func (p *ParkedFacts) Unescalated(ctx context.Context, parkedBy time.Time, limit int) ([]parked.Fact, error) {
 	defer p.s.enter(ctx)()

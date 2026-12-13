@@ -12,6 +12,7 @@ config:
   paymentProviderUrl: "http://payment-provider.example.invalid"
   outboxRelayInterval: "2s"
   policyInterval: "3s"
+  lostShipmentGrace: "4h"
   outboxMaxAttempts: 20
   shutdownDrainDelay: "5s"
   checkoutConsumerGroup: "customer-payments-checkout"
