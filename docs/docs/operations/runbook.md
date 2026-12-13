@@ -47,7 +47,7 @@ helm upgrade --install customer-payments ./charts/customer-payments \
   --set config.shippingAndTrackingConsumerGroup=customer-payments-shipping-and-tracking
 ```
 
-In the fleet's kind cluster the release is driven by `warehouse-infra`
+In the fleet's k3s cluster the release is driven by `warehouse-infra`
 (`helm-values/customer-payments.yaml`): namespace `warehouse-systems`, Secret
 `customer-payments-db` (keys `DATABASE_URL`, `MIGRATIONS_DATABASE_URL`), the
 provider at `http://payment-provider-simulator.warehouse-systems.svc.cluster.local:80`,

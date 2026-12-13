@@ -85,7 +85,7 @@ authorize, capture, void, refund or reauthorize cannot move money twice. Mapping
 2xx decoded, **402 = definitive decline** (code from the body, default `DECLINED`),
 timeout / connection failure / 429 / 5xx = `provider.ErrUnavailable`, any other status
 is a contract error. The response body is limited to 1 MiB. In development and in the
-kind cluster the provider is the `payment-provider-simulator`
+k3s cluster the provider is the `payment-provider-simulator`
 (`http://payment-provider-simulator.warehouse-systems.svc.cluster.local:80`); its test
 tokens (`tok_approve`, `tok_decline`, `tok_timeout`, `tok_expire-early`) give
 deterministic outcomes. Swapping in a real PSP changes `PAYMENT_PROVIDER_URL` and this
