@@ -73,8 +73,9 @@ that carried the tracking number. Conformist. Consumer group:
   days.
 - A new consumer group id starts at the first offset and replays the whole topic.
 - The service creates no topic; the broker auto-creates on first write and
-  `/readyz` waits for no topic. A topic whose producer has not published yet is
-  simply silent.
+  `/readyz` waits for no topic. A consumer whose topic does not exist yet waits for
+  it (INFO `consumed topics do not exist yet`) and joins its group once the producer
+  has written, with no restart ([ADR 0010](/docs/adr/0010-consumer-groups-wait-for-their-topics-before-joining)).
 
 ### The payment provider
 
