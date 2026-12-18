@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	kafkaconsumer "github.com/IQVO/customer-payments/internal/adapters/inbound/kafka"
+	"github.com/IQVO/customer-payments/internal/application/ports"
 )
 
 var fuzzedTypes = []string{
@@ -16,8 +17,10 @@ var fuzzedTypes = []string{
 
 // FuzzConsumersEventData drives the real use cases (in-memory store, one live authorization) with a
 // well-formed CloudEvent around ANY data payload: it never panics, and the outcome is either handled
-// (nil) or classified as poison (dead-lettered). Any other error would make the run loop retry a
-// message that can never succeed.
+// (nil) or classified as poison (dead-lettered). The only retryable outcome allowed is ports.ErrNotFound:
+// CheckoutCompleted naming an authorization this service does not hold is retried with capped backoff
+// and dead-lettered after domainMaxHandlerAttempts (bounded, see PBT.md "Observations"). Any other
+// error would make the run loop retry a message that can never succeed.
 func FuzzConsumersEventData(f *testing.F) {
 	f.Add(uint8(0), []byte(`{"sessionId":"cs-1","orderId":"ord-1","authorizationId":"pay-1"}`))
 	f.Add(uint8(1), []byte(`{"orderId":"ord-1","groupNo":1,"trackingNumbers":["T1"]}`))
@@ -42,7 +45,7 @@ func FuzzConsumersEventData(f *testing.F) {
 			t.Skip()
 		}
 		for _, c := range []*kafkaconsumer.Consumer{r.checkout, r.sourcing, r.shipping} {
-			if err := c.HandleMessage(t.Context(), raw); err != nil && !errors.Is(err, kafkaconsumer.ErrPoison) {
+			if err := c.HandleMessage(t.Context(), raw); err != nil && !errors.Is(err, kafkaconsumer.ErrPoison) && !errors.Is(err, ports.ErrNotFound) {
 				t.Fatalf("%s returned a retryable error %v for %s data %q", c.Name, err, typ, data)
 			}
 		}
