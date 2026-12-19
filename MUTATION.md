@@ -1,7 +1,7 @@
 # Mutation testing
 
 gremlins v0.6.0 with `.gremlins.yaml` (1 worker, timeout coefficient 30, thresholds
-efficacy 85 / mutant-coverage 85; gremlins fails when a value is `<=` its threshold).
+efficacy 99 / mutant-coverage 99; gremlins fails when a value is `<=` its threshold).
 
 - PRs: the `mutation-fast` CI job and `make mutation` run `gremlins unleash` once per domain
   package (`./internal/domain/*/`: paymentauthorization, refund, shared), stopping at the first
@@ -35,9 +35,10 @@ attempt bounds of New and Restore (refund.go:100, 111, 117; restore.go:50).
   to `>`): equivalent. `checkSnapshot` runs `Check` before `checkAllocStates`, and `Check` already
   refuses two allocations with the same group (ErrAllocationMismatch), so equal neighbours never
   reach this line; only the strictly-descending case does, and both operators refuse it.
-- `paymentauthorization` 11 NOT COVERED: the `case` expressions of the tagless switches in
-  `State()` (create.go:109, 111, 113) and `Release` (commands.go:90, 92, 94). This is the
-  coverage-profile artefact described in HARNESS.md (cover does not instrument `case`
-  expressions); every branch is exercised by `TestPaymentAuthorizationModelProp`. It caps the
-  package's mutator coverage at 87.64 %, which is why `mutant-coverage` stays at 85. Rewriting the
-  switches as if-chains is a production change and is not part of this test PR.
+- `paymentauthorization` used to report 11 NOT COVERED: the `case` expressions of the tagless
+  switches in `State()` and `Release` (the coverage-profile artefact in HARNESS.md: cover does not
+  instrument `case` expressions). That capped mutator coverage at 87.64 % and held the floor at 85.
+  Both switches are now if-chains (create.go, commands.go), so the artefact is gone and every
+  package measures 100 / 100 (2026-12-19, `make mutation-full`): the floor is 99 / 99.
+  The restore.go:103:35 mutant above did not appear as LIVED in that run (0 lived); the
+  equivalence argument is kept in case a gremlins upgrade reports it again.
