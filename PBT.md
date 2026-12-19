@@ -35,3 +35,5 @@
 ## Observations (behaviour kept; not changed by this PR)
 
 - `CheckoutCompleted` naming an authorization this service does not hold returns `ports.ErrNotFound`, which the consumer treats as transient: capped-backoff retries up to `domainMaxHandlerAttempts`, then dead-letter. Facts for an unbound order are parked instead (S4), so only this event type can occupy the partition for the retry window with an id that will never resolve. Found by `FuzzConsumersEventData` (seed `5aaf728d7ec1a72e`); the fuzz oracle allows exactly this one retryable error. Classifying it as poison is a behaviour decision for the owner.
+
+- cloudevents.Decode tolerates member order and numbers beyond float64 inside `data` (harness-template decision 0003): the SDK failed the envelope, dropped the members after `data` or cut `data` short, so a valid event was rejected as not-a-CloudEvent. `cloudevents_order_test.go` pins it.
