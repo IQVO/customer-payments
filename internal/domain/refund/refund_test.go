@@ -213,3 +213,52 @@ func TestRestoreRejectsCorruptSnapshots(t *testing.T) {
 		}
 	}
 }
+
+func TestRetryAddsOneToTheVersion(t *testing.T) {
+	r := newRefund(t)
+	failN(t, r, 1)
+	if r.Version() != 2 {
+		t.Fatalf("version after a failure = %d, want 2", r.Version())
+	}
+	if err := r.Retry(); err != nil {
+		t.Fatal(err)
+	}
+	if r.Version() != 3 {
+		t.Errorf("version after a retry = %d, want 3", r.Version())
+	}
+}
+
+func TestNewAcceptsTheLimitsExactly(t *testing.T) {
+	big := refund.Limits{CapturedMinor: shared.MaxMinor, OrderCapturedMinor: shared.MaxMinor}
+	one := req()
+	one.AmountMinor = 1
+	if _, err := refund.New(one, big, t0); err != nil {
+		t.Errorf("amount of 1 minor unit: %v", err)
+	}
+	huge := req()
+	huge.AmountMinor = shared.MaxMinor
+	if _, err := refund.New(huge, big, t0); err != nil {
+		t.Errorf("amount of MaxMinor: %v", err)
+	}
+	group := req()
+	group.GroupNo = shared.MaxInt32
+	if _, err := refund.New(group, lim(), t0); err != nil {
+		t.Errorf("groupNo MaxInt32: %v", err)
+	}
+	// The order-level cap is checked on its own: the group is within its
+	// capture, the order is exactly at its captured total.
+	if _, err := refund.New(req(), refund.Limits{CapturedMinor: 7000, OrderCapturedMinor: 7000}, t0); err != nil {
+		t.Errorf("refund equal to the order's captured total: %v", err)
+	}
+	if _, err := refund.New(req(), refund.Limits{CapturedMinor: 7000, OrderCapturedMinor: 6999}, t0); !errors.Is(err, refund.ErrOverRefund) {
+		t.Errorf("refund above the order's captured total: err = %v", err)
+	}
+}
+
+func TestRestoreAcceptsTheAttemptCapExactly(t *testing.T) {
+	s := newRefund(t).Snapshot()
+	s.Attempts = refund.MaxAttempts
+	if _, err := refund.Restore(s); err != nil {
+		t.Errorf("attempts = MaxAttempts: %v", err)
+	}
+}
