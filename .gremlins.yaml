@@ -27,8 +27,14 @@ unleash:
     # differs. See HARNESS.md's mutation-testing section for the
     # tagless-switch-under-reports pitfall before assuming a low number
     # means missing tests.
-    efficacy: "85"
-    mutant-coverage: "85"
-    # Measured 2026-10-26 per package (efficacy / mutator coverage):
-    #   paymentauthorization 85.94 / 85.33, refund 86.05 / 100, shared 100 / 100.
-    # Both floors sit just below the lowest measurement.
+    # Plain numbers: gremlins reads a quoted value as 0, so "85" never gated.
+    efficacy: 85
+    mutant-coverage: 85
+    # Measured 2026-12-19 per package (efficacy / mutator coverage), after the
+    # wave-2 model tests (before: paymentauthorization 91.03 / 87.64, refund
+    # 86.05 / 100, shared 100 / 100):
+    #   paymentauthorization 98.72 / 87.64, refund 100 / 100, shared 100 / 100.
+    # paymentauthorization's mutator coverage is capped by the tagless-switch
+    # artefact (11 NOT COVERED case expressions in State() and Release), and its
+    # one LIVED mutant is equivalent (MUTATION.md). Both floors sit below the
+    # lowest measurement; mutation-fast runs every domain package on PRs.
