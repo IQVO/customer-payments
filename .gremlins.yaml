@@ -27,14 +27,13 @@ unleash:
     # differs. See HARNESS.md's mutation-testing section for the
     # tagless-switch-under-reports pitfall before assuming a low number
     # means missing tests.
-    # Plain numbers: gremlins reads a quoted value as 0, so "85" never gated.
-    efficacy: 85
-    mutant-coverage: 85
-    # Measured 2026-12-19 per package (efficacy / mutator coverage), after the
-    # wave-2 model tests (before: paymentauthorization 91.03 / 87.64, refund
-    # 86.05 / 100, shared 100 / 100):
-    #   paymentauthorization 98.72 / 87.64, refund 100 / 100, shared 100 / 100.
-    # paymentauthorization's mutator coverage is capped by the tagless-switch
-    # artefact (11 NOT COVERED case expressions in State() and Release), and its
-    # one LIVED mutant is equivalent (MUTATION.md). Both floors sit below the
-    # lowest measurement; mutation-fast runs every domain package on PRs.
+    # Plain numbers: gremlins reads a quoted value as 0, so "99" never gated.
+    efficacy: 99
+    mutant-coverage: 99
+    # Measured 2026-12-19 per package (efficacy / mutator coverage, `make
+    # mutation-full`, the CI command): paymentauthorization 100 / 100 (89
+    # killed), refund 100 / 100 (43 killed), shared 100 / 100 (36 killed); no
+    # LIVED, no NOT COVERED. Before the tagless switches in State() and Release
+    # became if-chains, paymentauthorization read 98.72 / 87.64 (the tagless-switch
+    # artefact) and the floor had to sit at 85. Every package is above 99.01, so
+    # the gate holds at 99 / 99; mutation-fast runs every domain package on PRs.

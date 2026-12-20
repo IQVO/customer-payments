@@ -66,3 +66,15 @@ func TestRestoreRejectsCorruptSnapshots(t *testing.T) {
 		}
 	}
 }
+
+func TestRestoreAcceptsACaptureOfOneMinorUnit(t *testing.T) {
+	s := newAuth(t).Snapshot()
+	s.Allocations[0].State, s.Allocations[0].CapturedMinor = pa.AllocCaptured, 1
+	r, err := pa.Restore(s)
+	if err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+	if a, _ := r.Allocation(1); a.CapturedMinor != 1 {
+		t.Errorf("allocation 1 = %+v", a)
+	}
+}
