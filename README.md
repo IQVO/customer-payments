@@ -215,7 +215,7 @@ lefthook wires the same targets as hooks (`lefthook install` once per clone): pr
 - **Unit**: `make test` — domain, use cases, handlers, adapters.
 - **BDD**: `make bdd` — godog scenarios in `features/` (`authorization.feature`, `capture_release.feature`, `payment_rules.feature`, `reads_and_policies.feature`, `refunds.feature`; 56 scenarios).
 - **Integration**: `make integration` — testcontainers Postgres + Kafka (consumers, relay, wiring, `/readyz`).
-- **Mutation**: `make mutation` (blocking subset) / `make mutation-full` — gremlins over `internal/domain`, config in `.gremlins.yaml`.
+- **Mutation**: `make mutation` (gremlins once per `internal/domain/*/` package, as the blocking CI job `mutation-fast`) / `make mutation-full` (`./internal/domain`) — config in `.gremlins.yaml`, per-package numbers in `MUTATION.md`.
 - **Architecture fitness**: `make arch-test` — `internal/architecture/` (hexagonal rule, CloudEvents-only, catalogue, Kafka rules, outbox cap, no-memory-in-binaries, read-only MCP/A2A).
 
 CI (`.github/workflows/ci.yml`) runs `lint`, `guide-lint`, `complexity`, `test`, `bdd`, `integration`, `mutation-fast`, `api-lint`, `vuln`, `helm-lint`, `chart-tests` and `arch-test` on every push and PR; the exhaustive `mutation` job runs on schedule; `docker-publish` pushes the image and `release` tags and publishes the chart.
