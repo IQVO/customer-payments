@@ -75,22 +75,27 @@ func (p *PaymentAuthorization) Capture(groupNo int, amountMinor int64, trackings
 }
 
 // Release lets a pending allocation go (ReleaseAllocation); the reason is
-// ReasonCancelled or ReasonUnsourceable. Releasing a released group changes
-// nothing; a captured group cannot be released.
+// ReasonCancelled, ReasonUnsourceable or ReasonLost (the package was declared
+// lost before its shipment was ever captured). Releasing a released group
+// changes nothing; a captured group cannot be released.
 func (p *PaymentAuthorization) Release(groupNo int, reason string, now time.Time) ([]shared.Event, error) {
-	if reason != ReasonCancelled && reason != ReasonUnsourceable {
-		return nil, shared.Invalid("release reason %q is not CANCELLED or UNSOURCEABLE", reason)
+	if reason != ReasonCancelled && reason != ReasonUnsourceable && reason != ReasonLost {
+		return nil, shared.Invalid("release reason %q is not CANCELLED, UNSOURCEABLE or LOST", reason)
 	}
 	i, err := p.index(groupNo)
 	if err != nil {
 		return nil, err
 	}
-	switch a := &p.allocations[i]; {
-	case a.State == AllocReleased:
+	// An if-chain, not a tagless switch: the cover tool does not instrument
+	// `case` expressions, so gremlins reported their mutants as NOT COVERED.
+	a := &p.allocations[i]
+	if a.State == AllocReleased {
 		return nil, nil
-	case a.State == AllocCaptured:
+	}
+	if a.State == AllocCaptured {
 		return nil, illegal("release a captured allocation of", p.State())
-	case p.terminal != "":
+	}
+	if p.terminal != "" {
 		return nil, illegal("release an allocation of", p.terminal)
 	}
 	return p.releaseAt(i, reason, now), nil

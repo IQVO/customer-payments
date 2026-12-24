@@ -19,7 +19,7 @@ branch (Postgres 16 in Docker, the fleet's single Kafka broker on
 | --- | --- |
 | Go `1.27.3` (`go.mod`) | build and test |
 | Docker | a local Postgres for a manual run; the integration suite starts its own Postgres and Kafka with testcontainers |
-| One Kafka broker reachable at `localhost:9092` | the fleet's kind cluster publishes its single broker there; the docker-compose Kafka is retired, so do not start another one |
+| One Kafka broker reachable at `localhost:9092` | the fleet's k3s cluster publishes its single broker there; the docker-compose Kafka is retired, so do not start another one |
 | `golangci-lint` v2.14.0, `gremlins` v0.6.0, `govulncheck` (optional) | `make lint`, `make mutation`, `make vuln` print the exact install command when the tool is missing |
 | The `payment-provider-simulator` repository | the stand-in for the payment provider (`PAYMENT_PROVIDER_URL`); any HTTP service speaking the same contract works |
 | `lefthook install` (once per clone) | pre-commit runs `fmt-check`, `vet`, `lint`; pre-push runs `make check` |

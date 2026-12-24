@@ -1,0 +1,549 @@
+# Interactions of customer-payments (STANDARD.md Part B): every call this
+# context MAKES (technology + operation + business) and every event it consumes.
+#
+# Outbound REST: only the payment provider (payment-provider-simulator stands in
+# for the external PSP): authorize, void, reauthorize, reduce, capture, refund.
+# No call to a sibling context (CLAUDE.md: cross-context facts arrive as events).
+# Subscriptions: CheckoutCompleted (checkout), FulfillmentShipped/Cancelled/
+# Unsourceable (order-sourcing), PackageLost/PackageReturned (shipping-and-tracking).
+# Published: eight payment and refund types on retailnetwork.customer-payments.events
+# through the transactional outbox. MCP and A2A are read-only.
+apiVersion: warehouse/interactions/v1
+application: ../application.yaml
+
+interactions:
+
+  - id: authorize-payment-call-authorize
+    technology: rest
+    operation:
+      asset: payment-provider-simulator/openapi
+      id: authorize
+      effect: write
+      rest: { method: POST, path: "/authorizations" }
+    business:
+      capability: payments.authorization
+      process: payment-authorization
+      useCase: AuthorizePayment
+      triggers:
+        - { kind: api, via: rest, ref: authorizePayment, actor: "system:checkout" }
+      purpose: Place the provider hold for the checkout total (key derived from the session).
+      criticality: blocking
+      onFailure: the authorization is not created and checkout resolves it by replaying the same key
+
+  - id: void-authorization-call-voidAuthorization
+    technology: rest
+    operation:
+      asset: payment-provider-simulator/openapi
+      id: voidAuthorization
+      effect: write
+      rest: { method: POST, path: "/authorizations/{id}/voids" }
+    business:
+      capability: payments.authorization
+      process: authorization-void
+      useCase: VoidAuthorization
+      triggers:
+        - { kind: api, via: rest, ref: voidPaymentAuthorization, actor: "system:checkout" }
+      purpose: Release the provider hold of an uncaptured authorization.
+      criticality: blocking
+      onFailure: the void is refused and the caller retries
+
+  - id: void-unbound-authorizations-call-voidAuthorization
+    technology: rest
+    operation:
+      asset: payment-provider-simulator/openapi
+      id: voidAuthorization
+      effect: write
+      rest: { method: POST, path: "/authorizations/{id}/voids" }
+    business:
+      capability: payments.authorization
+      process: unbound-authorization-void
+      useCase: VoidUnboundAuthorizations
+      triggers:
+        - { kind: schedule, ref: VoidUnboundAuthorizations, actor: system }
+      purpose: Release the hold of an authorization whose order never came.
+      criticality: blocking
+      onFailure: the next pass retries
+
+  - id: reauthorize-before-expiry-call-reauthorize
+    technology: rest
+    operation:
+      asset: payment-provider-simulator/openapi
+      id: reauthorize
+      effect: write
+      rest: { method: POST, path: "/authorizations/{id}/reauthorizations" }
+    business:
+      capability: payments.authorization
+      process: authorization-reauthorization
+      useCase: ReauthorizeBeforeExpiry
+      triggers:
+        - { kind: schedule, ref: ReauthorizeBeforeExpiry, actor: system }
+      purpose: Renew the provider hold before it lapses.
+      criticality: blocking
+      onFailure: the authorization expires with PaymentDeclined or PaymentAuthorizationExpired
+
+  - id: apply-fact-call-capture
+    technology: rest
+    operation:
+      asset: payment-provider-simulator/openapi
+      id: capture
+      effect: write
+      rest: { method: POST, path: "/authorizations/{id}/captures" }
+    business:
+      capability: payments.authorization
+      process: capture-on-shipment
+      useCase: Consumer
+      triggers:
+        - { kind: event, ref: com.retailnetwork.commerce.order-sourcing.assignment.FulfillmentShipped, actor: system }
+      purpose: Capture the shipped group's allocation at the provider.
+      criticality: blocking
+      onFailure: the fact is not acknowledged and Kafka redelivers it
+
+  - id: apply-fact-call-reduceAuthorization
+    technology: rest
+    operation:
+      asset: payment-provider-simulator/openapi
+      id: reduceAuthorization
+      effect: write
+      rest: { method: POST, path: "/authorizations/{id}/reductions" }
+    business:
+      capability: payments.authorization
+      process: release-on-cancellation
+      useCase: Consumer
+      triggers:
+        - { kind: event, ref: com.retailnetwork.commerce.order-sourcing.assignment.FulfillmentCancelled, actor: system }
+        - { kind: event, ref: com.retailnetwork.commerce.order-sourcing.assignment.FulfillmentUnsourceable, actor: system }
+      purpose: Shrink the provider hold by the cancelled or unsourceable group's allocation.
+      criticality: blocking
+      onFailure: the fact is not acknowledged and Kafka redelivers it
+
+  - id: apply-fact-call-voidAuthorization
+    technology: rest
+    operation:
+      asset: payment-provider-simulator/openapi
+      id: voidAuthorization
+      effect: write
+      rest: { method: POST, path: "/authorizations/{id}/voids" }
+    business:
+      capability: payments.authorization
+      process: release-on-cancellation
+      useCase: Consumer
+      triggers:
+        - { kind: event, ref: com.retailnetwork.commerce.order-sourcing.assignment.FulfillmentCancelled, actor: system }
+        - { kind: event, ref: com.retailnetwork.commerce.order-sourcing.assignment.FulfillmentUnsourceable, actor: system }
+      purpose: Release the whole hold when nothing is pending any more.
+      criticality: blocking
+      onFailure: the fact is not acknowledged and Kafka redelivers it
+
+  - id: apply-fact-call-refund
+    technology: rest
+    operation:
+      asset: payment-provider-simulator/openapi
+      id: refund
+      effect: write
+      rest: { method: POST, path: "/authorizations/{id}/refunds" }
+    business:
+      capability: payments.refund
+      process: refund-on-package-loss-or-return
+      useCase: Consumer
+      triggers:
+        - { kind: event, ref: com.retailnetwork.logistics.shipping-and-tracking.journey.PackageLost, actor: system }
+        - { kind: event, ref: com.retailnetwork.logistics.shipping-and-tracking.journey.PackageReturned, actor: system }
+      purpose: Return the captured money of the group at the provider.
+      criticality: blocking
+      onFailure: the refund is recorded FAILED and can be retried up to five attempts
+
+  - id: request-refund-call-refund
+    technology: rest
+    operation:
+      asset: payment-provider-simulator/openapi
+      id: refund
+      effect: write
+      rest: { method: POST, path: "/authorizations/{id}/refunds" }
+    business:
+      capability: payments.refund
+      process: manual-refund
+      useCase: RequestRefund
+      triggers:
+        - { kind: api, via: rest, ref: requestRefund, actor: "human:operator" }
+      purpose: Return the captured money of the group at the provider.
+      criticality: blocking
+      onFailure: the refund is recorded FAILED and can be retried up to five attempts
+
+  - id: retry-refund-call-refund
+    technology: rest
+    operation:
+      asset: payment-provider-simulator/openapi
+      id: refund
+      effect: write
+      rest: { method: POST, path: "/authorizations/{id}/refunds" }
+    business:
+      capability: payments.refund
+      process: refund-retry
+      useCase: RetryRefund
+      triggers:
+        - { kind: api, via: rest, ref: retryRefund, actor: "human:operator" }
+      purpose: Return the captured money of the group at the provider.
+      criticality: blocking
+      onFailure: the refund is recorded FAILED and can be retried up to five attempts
+
+  - id: process-requested-refunds-call-refund
+    technology: rest
+    operation:
+      asset: payment-provider-simulator/openapi
+      id: refund
+      effect: write
+      rest: { method: POST, path: "/authorizations/{id}/refunds" }
+    business:
+      capability: payments.refund
+      process: refund-settlement
+      useCase: ProcessRequestedRefunds
+      triggers:
+        - { kind: schedule, ref: ProcessRequestedRefunds, actor: system }
+      purpose: Return the captured money of the group at the provider.
+      criticality: blocking
+      onFailure: the refund is recorded FAILED and can be retried up to five attempts
+
+  # --- events
+
+  - id: authorize-payment-publish-PaymentAuthorized
+    technology: event.publish
+    operation:
+      asset: customer-payments/asyncapi
+      id: publishCustomerPaymentsEvents
+      effect: write
+      event: { channel: retailnetwork.customer-payments.events, type: com.retailnetwork.storefront.customer-payments.paymentauthorization.PaymentAuthorized }
+    business:
+      capability: payments.authorization
+      process: payment-authorization
+      useCase: AuthorizePayment
+      triggers:
+        - { kind: api, via: rest, ref: authorizePayment, actor: "system:checkout" }
+      purpose: Announce that the provider hold for a checkout session was placed.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: authorize-payment-publish-PaymentDeclined
+    technology: event.publish
+    operation:
+      asset: customer-payments/asyncapi
+      id: publishCustomerPaymentsEvents
+      effect: write
+      event: { channel: retailnetwork.customer-payments.events, type: com.retailnetwork.storefront.customer-payments.paymentauthorization.PaymentDeclined }
+    business:
+      capability: payments.authorization
+      process: payment-authorization
+      useCase: AuthorizePayment
+      triggers:
+        - { kind: api, via: rest, ref: authorizePayment, actor: "system:checkout" }
+      purpose: Announce that the provider declined the authorization.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: reauthorize-before-expiry-publish-PaymentDeclined
+    technology: event.publish
+    operation:
+      asset: customer-payments/asyncapi
+      id: publishCustomerPaymentsEvents
+      effect: write
+      event: { channel: retailnetwork.customer-payments.events, type: com.retailnetwork.storefront.customer-payments.paymentauthorization.PaymentDeclined }
+    business:
+      capability: payments.authorization
+      process: authorization-reauthorization
+      useCase: ReauthorizeBeforeExpiry
+      triggers:
+        - { kind: schedule, ref: ReauthorizeBeforeExpiry, actor: system }
+      purpose: Announce that the provider declined the re-authorization (REAUTH_DECLINED).
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: reauthorize-before-expiry-publish-PaymentAuthorizationExpired
+    technology: event.publish
+    operation:
+      asset: customer-payments/asyncapi
+      id: publishCustomerPaymentsEvents
+      effect: write
+      event: { channel: retailnetwork.customer-payments.events, type: com.retailnetwork.storefront.customer-payments.paymentauthorization.PaymentAuthorizationExpired }
+    business:
+      capability: payments.authorization
+      process: authorization-reauthorization
+      useCase: ReauthorizeBeforeExpiry
+      triggers:
+        - { kind: schedule, ref: ReauthorizeBeforeExpiry, actor: system }
+      purpose: Announce that an authorization expired.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: reauthorize-before-expiry-publish-PaymentReauthorized
+    technology: event.publish
+    operation:
+      asset: customer-payments/asyncapi
+      id: publishCustomerPaymentsEvents
+      effect: write
+      event: { channel: retailnetwork.customer-payments.events, type: com.retailnetwork.storefront.customer-payments.paymentauthorization.PaymentReauthorized }
+    business:
+      capability: payments.authorization
+      process: authorization-reauthorization
+      useCase: ReauthorizeBeforeExpiry
+      triggers:
+        - { kind: schedule, ref: ReauthorizeBeforeExpiry, actor: system }
+      purpose: Announce that a fresh provider hold replaced the expiring one.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: void-authorization-publish-PaymentReleased
+    technology: event.publish
+    operation:
+      asset: customer-payments/asyncapi
+      id: publishCustomerPaymentsEvents
+      effect: write
+      event: { channel: retailnetwork.customer-payments.events, type: com.retailnetwork.storefront.customer-payments.paymentauthorization.PaymentReleased }
+    business:
+      capability: payments.authorization
+      process: authorization-void
+      useCase: VoidAuthorization
+      triggers:
+        - { kind: api, via: rest, ref: voidPaymentAuthorization, actor: "system:checkout" }
+      purpose: Announce that the hold was released.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: void-unbound-authorizations-publish-PaymentReleased
+    technology: event.publish
+    operation:
+      asset: customer-payments/asyncapi
+      id: publishCustomerPaymentsEvents
+      effect: write
+      event: { channel: retailnetwork.customer-payments.events, type: com.retailnetwork.storefront.customer-payments.paymentauthorization.PaymentReleased }
+    business:
+      capability: payments.authorization
+      process: unbound-authorization-void
+      useCase: VoidUnboundAuthorizations
+      triggers:
+        - { kind: schedule, ref: VoidUnboundAuthorizations, actor: system }
+      purpose: Announce that an unbound hold was released.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: apply-fact-release-publish-PaymentReleased
+    technology: event.publish
+    operation:
+      asset: customer-payments/asyncapi
+      id: publishCustomerPaymentsEvents
+      effect: write
+      event: { channel: retailnetwork.customer-payments.events, type: com.retailnetwork.storefront.customer-payments.paymentauthorization.PaymentReleased }
+    business:
+      capability: payments.authorization
+      process: release-on-cancellation
+      useCase: Consumer
+      triggers:
+        - { kind: event, ref: com.retailnetwork.commerce.order-sourcing.assignment.FulfillmentCancelled, actor: system }
+        - { kind: event, ref: com.retailnetwork.commerce.order-sourcing.assignment.FulfillmentUnsourceable, actor: system }
+      purpose: Announce that a cancelled or unsourceable group was released.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: apply-fact-publish-PaymentCaptured
+    technology: event.publish
+    operation:
+      asset: customer-payments/asyncapi
+      id: publishCustomerPaymentsEvents
+      effect: write
+      event: { channel: retailnetwork.customer-payments.events, type: com.retailnetwork.storefront.customer-payments.paymentauthorization.PaymentCaptured }
+    business:
+      capability: payments.authorization
+      process: capture-on-shipment
+      useCase: Consumer
+      triggers:
+        - { kind: event, ref: com.retailnetwork.commerce.order-sourcing.assignment.FulfillmentShipped, actor: system }
+      purpose: Announce that a shipped group was captured.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: apply-fact-refund-publish-RefundIssued
+    technology: event.publish
+    operation:
+      asset: customer-payments/asyncapi
+      id: publishCustomerPaymentsEvents
+      effect: write
+      event: { channel: retailnetwork.customer-payments.events, type: com.retailnetwork.storefront.customer-payments.refund.RefundIssued }
+    business:
+      capability: payments.refund
+      process: refund-on-package-loss-or-return
+      useCase: Consumer
+      triggers:
+        - { kind: event, ref: com.retailnetwork.logistics.shipping-and-tracking.journey.PackageLost, actor: system }
+        - { kind: event, ref: com.retailnetwork.logistics.shipping-and-tracking.journey.PackageReturned, actor: system }
+      purpose: Announce that a lost or returned package was refunded.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: apply-fact-refund-publish-RefundFailed
+    technology: event.publish
+    operation:
+      asset: customer-payments/asyncapi
+      id: publishCustomerPaymentsEvents
+      effect: write
+      event: { channel: retailnetwork.customer-payments.events, type: com.retailnetwork.storefront.customer-payments.refund.RefundFailed }
+    business:
+      capability: payments.refund
+      process: refund-on-package-loss-or-return
+      useCase: Consumer
+      triggers:
+        - { kind: event, ref: com.retailnetwork.logistics.shipping-and-tracking.journey.PackageLost, actor: system }
+        - { kind: event, ref: com.retailnetwork.logistics.shipping-and-tracking.journey.PackageReturned, actor: system }
+      purpose: Announce that the provider refused the refund.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: request-refund-publish-RefundIssued
+    technology: event.publish
+    operation:
+      asset: customer-payments/asyncapi
+      id: publishCustomerPaymentsEvents
+      effect: write
+      event: { channel: retailnetwork.customer-payments.events, type: com.retailnetwork.storefront.customer-payments.refund.RefundIssued }
+    business:
+      capability: payments.refund
+      process: manual-refund
+      useCase: RequestRefund
+      triggers:
+        - { kind: api, via: rest, ref: requestRefund, actor: "human:operator" }
+      purpose: Announce that the refund was issued.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: request-refund-publish-RefundFailed
+    technology: event.publish
+    operation:
+      asset: customer-payments/asyncapi
+      id: publishCustomerPaymentsEvents
+      effect: write
+      event: { channel: retailnetwork.customer-payments.events, type: com.retailnetwork.storefront.customer-payments.refund.RefundFailed }
+    business:
+      capability: payments.refund
+      process: manual-refund
+      useCase: RequestRefund
+      triggers:
+        - { kind: api, via: rest, ref: requestRefund, actor: "human:operator" }
+      purpose: Announce that the refund failed.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: retry-refund-publish-RefundIssued
+    technology: event.publish
+    operation:
+      asset: customer-payments/asyncapi
+      id: publishCustomerPaymentsEvents
+      effect: write
+      event: { channel: retailnetwork.customer-payments.events, type: com.retailnetwork.storefront.customer-payments.refund.RefundIssued }
+    business:
+      capability: payments.refund
+      process: refund-retry
+      useCase: RetryRefund
+      triggers:
+        - { kind: api, via: rest, ref: retryRefund, actor: "human:operator" }
+      purpose: Announce that the refund was issued.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: retry-refund-publish-RefundFailed
+    technology: event.publish
+    operation:
+      asset: customer-payments/asyncapi
+      id: publishCustomerPaymentsEvents
+      effect: write
+      event: { channel: retailnetwork.customer-payments.events, type: com.retailnetwork.storefront.customer-payments.refund.RefundFailed }
+    business:
+      capability: payments.refund
+      process: refund-retry
+      useCase: RetryRefund
+      triggers:
+        - { kind: api, via: rest, ref: retryRefund, actor: "human:operator" }
+      purpose: Announce that the refund failed.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: process-requested-refunds-publish-RefundIssued
+    technology: event.publish
+    operation:
+      asset: customer-payments/asyncapi
+      id: publishCustomerPaymentsEvents
+      effect: write
+      event: { channel: retailnetwork.customer-payments.events, type: com.retailnetwork.storefront.customer-payments.refund.RefundIssued }
+    business:
+      capability: payments.refund
+      process: refund-settlement
+      useCase: ProcessRequestedRefunds
+      triggers:
+        - { kind: schedule, ref: ProcessRequestedRefunds, actor: system }
+      purpose: Announce that the refund was issued.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  - id: process-requested-refunds-publish-RefundFailed
+    technology: event.publish
+    operation:
+      asset: customer-payments/asyncapi
+      id: publishCustomerPaymentsEvents
+      effect: write
+      event: { channel: retailnetwork.customer-payments.events, type: com.retailnetwork.storefront.customer-payments.refund.RefundFailed }
+    business:
+      capability: payments.refund
+      process: refund-settlement
+      useCase: ProcessRequestedRefunds
+      triggers:
+        - { kind: schedule, ref: ProcessRequestedRefunds, actor: system }
+      purpose: Announce that the refund failed.
+      criticality: best-effort
+      onFailure: outbox-retry
+
+
+subscriptions:
+
+  - id: consume-checkout-receive-checkout-events
+    operation:
+      asset: checkout/asyncapi
+      id: publishCheckoutEvents
+      consumerOperation: receiveCheckoutEvents
+      event:
+        channel: retailnetwork.checkout.events
+        types:
+          - com.retailnetwork.storefront.checkout.checkoutsession.CheckoutCompleted
+    business:
+      capability: payments.authorization
+      process: order-binding
+      useCases: [Consumer]
+      purpose: Bind the placed order to the authorization of the session and apply the fulfilment facts that waited for it.
+
+  - id: consume-order-sourcing-receive-order-sourcing-events
+    operation:
+      asset: order-sourcing/asyncapi
+      id: publishOrderSourcingEvents
+      consumerOperation: receiveOrderSourcingEvents
+      event:
+        channel: retailnetwork.order-sourcing.events
+        types:
+          - com.retailnetwork.commerce.order-sourcing.assignment.FulfillmentShipped
+          - com.retailnetwork.commerce.order-sourcing.assignment.FulfillmentCancelled
+          - com.retailnetwork.commerce.order-sourcing.assignment.FulfillmentUnsourceable
+    business:
+      capability: payments.authorization
+      process: capture-on-shipment
+      useCases: [Consumer]
+      purpose: Capture a shipped group and release a cancelled or unsourceable one; facts for an unbound order are parked.
+
+  - id: consume-shipping-and-tracking-receive-shipping-and-tracking-events
+    operation:
+      asset: shipping-and-tracking/asyncapi
+      id: publishShippingAndTrackingEvents
+      consumerOperation: receiveShippingAndTrackingEvents
+      event:
+        channel: retailnetwork.shipping-and-tracking.events
+        types:
+          - com.retailnetwork.logistics.shipping-and-tracking.journey.PackageLost
+          - com.retailnetwork.logistics.shipping-and-tracking.journey.PackageReturned
+    business:
+      capability: payments.refund
+      process: refund-on-package-loss-or-return
+      useCases: [Consumer]
+      purpose: Refund the captured allocation of a lost or returned package.

@@ -21,11 +21,11 @@ tree (`func Test...` per file, `Scenario:` per feature file).
 | Behaviour (godog / Gherkin) | acceptance scenarios through the real router and use cases, in-memory doubles | `features/*.feature`, runner `internal/bdd/features_test.go` (`TestFeatures`, `Strict: true`) | 5 feature files, 56 `Scenario` and `Scenario Outline` blocks, all plain scenarios so the runner reports `56 scenarios (56 passed)` (`authorization` 4, `capture_release` 5, `payment_rules` 31, `reads_and_policies` 12, `refunds` 4) | `make bdd` |
 | Contract: repositories | one contract suite every repository implementation must pass, run against the memory doubles and against real Postgres | `internal/adapters/outbound/repocontract/` (driven by `memory_test.go` and `repositories_integration_test.go`) | shared suite | `make test`, `make integration` |
 | Contract: wire formats | golden CloudEvents per event type (`internal/adapters/outbound/kafka/testdata/*.golden.json`), MCP tool registry golden (`internal/adapters/inbound/mcp/testdata/tool_registry.golden.json`), the event catalogue checked against `apis/asyncapi.yaml` and ADR 0003 (`TestEventCatalogueMatchesContract`), OpenAPI and AsyncAPI linted with spectral in CI (`api-lint`) | as listed | 10 event goldens, 1 tool golden | `make test`, `make arch-test`; spectral in CI only |
-| Integration | real Postgres and real Kafka started by testcontainers: repositories, migrations, outbox relay, outbox trace headers, the `cmd/api` end to end, `/readyz` wiring, the `cmd/mcp` binary | files tagged `//go:build integration` (9 files) | 13 tests | `make integration` |
-| Mutation | gremlins over every package under `internal/domain` | `.gremlins.yaml` | thresholds: efficacy 85, mutant coverage 85 (measured 2026-10-26: `paymentauthorization` 85.94 / 85.33, `refund` 86.05 / 100, `shared` 100 / 100) | `make mutation` (blocking subset), `make mutation-full` |
+| Integration | real Postgres and real Kafka started by testcontainers: repositories, migrations, outbox relay, outbox trace headers, the `cmd/api` end to end, `/readyz` wiring, the `cmd/mcp` binary, the consumers picking up topics created after start ([ADR 0010](/docs/adr/0010-consumer-groups-wait-for-their-topics-before-joining)) | files tagged `//go:build integration` (10 files) | 14 tests | `make integration` |
+| Mutation | gremlins over every package under `internal/domain` | `.gremlins.yaml` | thresholds: efficacy 85, mutant coverage 85 (measured 2026-10-26: `paymentauthorization` 85.94 / 85.33, `refund` 86.05 / 100, `shared` 100 / 100) | `make mutation` (every domain package, one run each; blocking in CI as `mutation-fast`), `make mutation-full` |
 | Architecture fitness | structure and policy as executable tests | `internal/architecture/` | 32 tests | `make arch-test` |
 
-Totals: 307 unit-tagged and 13 integration-tagged test functions plus the 56
+Totals: 307 unit-tagged and 14 integration-tagged test functions plus the 56
 godog scenarios. Integration tests never read `DATABASE_URL` or `KAFKA_BROKERS`
 and never `t.Skip` on them: each boots its own containers
 (`TestPostgresIntegrationTestsUseTestcontainers`,
@@ -68,6 +68,17 @@ Every problem type of the catalogue declares a replay class (FINAL, OUTCOME, RET
 The repository contract suite (`repocontract`, memory and Postgres) pins the store side (`a released
 answer stores nothing`), and `cmd/api/retryable_integration_test.go` pins a released `concurrent-update` and
 `not-found` over the real router and Postgres (`make integration`).
+
+## Model-based tests
+
+`PBT.md` (section "Model-based coverage") classifies every domain package and lists its property tests, following the
+fleet rule `.claude/rules/fleet/property-and-fuzz-testing.md`. The model-based rapid tests
+(`TestPaymentAuthorizationModelProp`, `TestRefundModelProp`, `TestPaymentServiceModelProp`) each run random command
+sequences against an independent model and check every return, error, event and invariant, with a `...Coverage` twin
+that fails when an action never ran. `make prop` runs every property test at 1000 checks per property (only the packages
+that import rapid). These tests are what the per-PR mutation job measures: `make mutation` and CI's `mutation-fast` run
+gremlins once per package of `./internal/domain/*/` (the Makefile's `MUTATION_FAST_PKG`); `MUTATION.md` records the
+per-package numbers.
 
 ## `make` targets
 

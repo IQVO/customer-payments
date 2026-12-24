@@ -118,6 +118,11 @@ config:
   # uncaptured allocations before the provider's validity expires) run. Empty =
   # not rendered; the binary defaults to 5s.
   policyInterval: ""
+  # LOST_SHIPMENT_GRACE: how long a PackageLost fact waits for the news of its
+  # shipment before the hold of the order's single pending group is released
+  # (ADR 0009). Go duration or plain seconds, positive and below the 24 h
+  # escalation. Empty = not rendered; the binary defaults to 6h.
+  lostShipmentGrace: ""
   # OUTBOX_MAX_ATTEMPTS: failures before the relay excludes an outbox row so a
   # poison row cannot block it; re-arm with
   # `UPDATE outbox_events SET attempts = 0 WHERE id = ...`. 0 = unlimited.

@@ -21,11 +21,10 @@ COVERAGE_OUT       := coverage.out
 COVERAGE_PKGS      := ./internal/domain/...,./internal/application/...
 COVERAGE_THRESHOLD := 90
 
-# The fast mutation subset — kept in sync with the `mutation-fast` CI job.
-# Thresholds/workers/timeout live in .gremlins.yaml so both use identical
-# settings. Pick your richest, most behaviourally-dense aggregate here —
-# not necessarily the biggest package, the one with the most branching
-# domain logic (see HARNESS.md's mutation-testing section).
+# The PR mutation gate — kept in sync with the `mutation-fast` CI job: every
+# domain package (both aggregates, paymentauthorization and refund, plus
+# shared), one gremlins run each. Thresholds/workers/timeout live in
+# .gremlins.yaml so both use identical settings (see MUTATION.md).
 MUTATION_FAST_PKG  := ./internal/domain/*/
 # The exhaustive scheduled run — kept in sync with the `mutation` CI job.
 MUTATION_FULL_PKG  := ./internal/domain
@@ -52,6 +51,8 @@ help:
 	@echo "  mutation       gremlins on $(MUTATION_FAST_PKG) — the fast blocking subset"
 	@echo "  mutation-full  gremlins on $(MUTATION_FULL_PKG) — the exhaustive scheduled run"
 	@echo "  vuln           govulncheck ./... — supply-chain / stdlib CVE sensor"
+	@echo "  prop           property tests (rapid) at 1000 checks per property"
+	@echo "  fuzz-smoke     every Fuzz* target for $(FUZZTIME) each (CI prop-fuzz job; not in check)"
 	@echo ""
 	@echo "  check          FAST pre-commit bundle: fmt-check vet build lint test"
 	@echo "  check-all      check + coverage arch-test bdd — run this before pushing"
@@ -143,6 +144,17 @@ vuln:
 	$(GOVULNCHECK) ./...
 
 # The fast self-correction loop: run this after every change, before committing.
+# --- property-based and fuzz tests (harness-template v4, fleet rule property-and-fuzz-testing) ---------
+# Property tests use pgregory.net/rapid (`rapid.Check`, `rapid.T.Repeat`); fuzz tests are native Go `Fuzz*`.
+# Both already run under `make test` (rapid at its default 100 checks, fuzz targets on their committed seed
+# corpus), so these two targets only turn the volume up.
+FUZZTIME ?= 10s
+prop: ## property tests at 1000 checks per property (only the packages that import rapid)
+	GO=$(GO) ./scripts/prop.sh 1000
+
+fuzz-smoke: ## every Fuzz* target for $(FUZZTIME) each (the CI prop-fuzz job and the nightly run this)
+	GO=$(GO) ./scripts/fuzz-smoke.sh $(FUZZTIME)
+
 check: fmt-check vet build lint test
 
 # The fuller gate a human runs before pushing. Still excludes `integration`

@@ -39,6 +39,10 @@ type Deps struct {
 	// UnboundVoidAfter is how long an authorization may wait for its
 	// CheckoutCompleted (default DefaultUnboundVoidAfter, 24 h).
 	UnboundVoidAfter time.Duration
+	// LostShipmentGrace is how long a PackageLost fact may wait for the news of
+	// its shipment before ReleaseOnLostBeforeShipment lets the hold go (default
+	// DefaultLostShipmentGrace, 6 h); it must stay below parked.EscalateAfter.
+	LostShipmentGrace time.Duration
 	// Log receives the events a consumer skipped and the operator alerts; nil
 	// discards them.
 	Log *slog.Logger
@@ -61,6 +65,9 @@ const (
 const (
 	DefaultReauthLead       = 24 * time.Hour
 	DefaultUnboundVoidAfter = 24 * time.Hour
+	// DefaultLostShipmentGrace is the wait before a lost package whose
+	// shipment never arrived releases its hold (ADR 0009).
+	DefaultLostShipmentGrace = 6 * time.Hour
 )
 
 func (d Deps) now() time.Time { return d.Clock.Now().UTC() }
@@ -99,6 +106,13 @@ func (d Deps) unboundVoidAfter() time.Duration {
 		return d.UnboundVoidAfter
 	}
 	return DefaultUnboundVoidAfter
+}
+
+func (d Deps) lostShipmentGrace() time.Duration {
+	if d.LostShipmentGrace > 0 {
+		return d.LostShipmentGrace
+	}
+	return DefaultLostShipmentGrace
 }
 
 func (d Deps) publish(ctx context.Context, events []shared.Event) error {

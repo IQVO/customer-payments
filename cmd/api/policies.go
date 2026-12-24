@@ -20,14 +20,17 @@ type policyRunner struct {
 }
 
 // policyRunners are ReauthorizeBeforeExpiry, VoidUnboundAuthorizations, the
-// refunds a provider outage left REQUESTED, and the housekeeping of the parked
-// facts (escalation after 24 h, purge after 30 days).
+// refunds a provider outage left REQUESTED, ReleaseOnLostBeforeShipment (it
+// must run before the housekeeping, which escalates a lost fact after 24 h)
+// and the housekeeping of the parked facts (escalation after 24 h, purge after
+// 30 days).
 func policyRunners(d usecases.Deps) []policyRunner {
 	maintain := usecases.MaintainParkedFacts{Deps: d}
 	return []policyRunner{
 		{"reauthorize-before-expiry", usecases.ReauthorizeBeforeExpiry{Deps: d}.Execute},
 		{"void-unbound-authorizations", usecases.VoidUnboundAuthorizations{Deps: d}.Execute},
 		{"process-requested-refunds", usecases.ProcessRequestedRefunds{Deps: d}.Execute},
+		{"release-on-lost-before-shipment", usecases.ReleaseOnLostBeforeShipment{Deps: d}.Execute},
 		{"maintain-parked-facts", func(ctx context.Context) (int, error) {
 			m, err := maintain.Execute(ctx)
 			return m.Escalated + m.Purged, err

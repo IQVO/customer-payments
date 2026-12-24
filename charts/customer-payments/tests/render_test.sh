@@ -21,7 +21,7 @@ base=(--set database.url=postgres://u@example.invalid:5432/db
   --set config.paymentProviderUrl=http://payment-provider.example.invalid)
 for g in "${groups[@]}"; do base+=(--set "config.${g%%:*}=${g#*:}"); done
 # Every optional value set, so every env var cmd/api can read is rendered.
-everything=(--set config.outboxRelayInterval=2s --set config.policyInterval=3s
+everything=(--set config.outboxRelayInterval=2s --set config.policyInterval=3s --set config.lostShipmentGrace=4h
   --set config.shutdownDrainDelay=5s --set config.refundsEnabled=false --set database.migrationsUrl=postgres://u@example.invalid:5432/direct
   --set autoscaling.api.enabled=true --set ingress.enabled=true --set gatewayApi.enabled=true)
 
@@ -44,10 +44,11 @@ grep -q 'checksum/config:' <<<"$api_deployment" || fail "the pods must roll when
 
 # A tuned config.* value reaches the ConfigMap the api mounts and the container env.
 tuned="$(helm template "$release" "$chart_dir" "${base[@]}" --set config.outboxRelayInterval=7s --set config.outboxMaxAttempts=5 \
-  --set config.policyInterval=9s --show-only templates/configmap.yaml)"
+  --set config.policyInterval=9s --set config.lostShipmentGrace=2h --show-only templates/configmap.yaml)"
 grep -q 'OUTBOX_RELAY_INTERVAL: "7s"' <<<"$tuned" || fail "config.outboxRelayInterval is not rendered into the ConfigMap"
 grep -q 'OUTBOX_MAX_ATTEMPTS: "5"' <<<"$tuned" || fail "config.outboxMaxAttempts is not rendered into the ConfigMap"
 grep -q 'POLICY_INTERVAL: "9s"' <<<"$tuned" || fail "config.policyInterval is not rendered into the ConfigMap"
+grep -q 'LOST_SHIPMENT_GRACE: "2h"' <<<"$tuned" || fail "config.lostShipmentGrace is not rendered into the ConfigMap"
 
 # The relay attempt cap defaults to 20 and 0 (unlimited) is rendered as is.
 grep -q 'OUTBOX_MAX_ATTEMPTS: "20"' <<<"$configmap" || fail "OUTBOX_MAX_ATTEMPTS must default to 20"
@@ -78,7 +79,7 @@ api_vars=($(binary_env))
 full_deployment="$(helm template "$release" "$chart_dir" "${base[@]}" "${everything[@]}" --show-only templates/deployment.yaml)"
 for var in "${api_vars[@]}" DATABASE_URL MIGRATIONS_DATABASE_URL KAFKA_BROKERS PAYMENT_PROVIDER_URL \
   CHECKOUT_CONSUMER_GROUP ORDER_SOURCING_CONSUMER_GROUP SHIPPING_AND_TRACKING_CONSUMER_GROUP HTTP_ADDR \
-  OUTBOX_RELAY_INTERVAL POLICY_INTERVAL OUTBOX_MAX_ATTEMPTS SHUTDOWN_DRAIN_DELAY LOG_LEVEL \
+  OUTBOX_RELAY_INTERVAL POLICY_INTERVAL LOST_SHIPMENT_GRACE OUTBOX_MAX_ATTEMPTS SHUTDOWN_DRAIN_DELAY LOG_LEVEL \
   SERVICE_VERSION ENVIRONMENT OTEL_SERVICE_NAME OTEL_EXPORTER_OTLP_ENDPOINT; do
   grep -q "name: $var\$" <<<"$full_deployment" || fail "the api Deployment does not render $var, which cmd/api reads"
 done

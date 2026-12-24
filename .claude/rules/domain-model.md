@@ -24,7 +24,7 @@
 
 ## Domain events
 
-- `PaymentAuthorized`, `PaymentCaptured`, `PaymentReleased` (CANCELLED|UNSOURCEABLE|VOIDED|EXPIRED),
+- `PaymentAuthorized`, `PaymentCaptured`, `PaymentReleased` (CANCELLED|UNSOURCEABLE|VOIDED|EXPIRED|LOST),
   `PaymentAuthorizationExpired`, `PaymentDeclined`, `PaymentReauthorized`, `RefundIssued`, `RefundFailed`;
   payloads in `docs/adr/0003-cloudevents-envelope-and-type-catalogue.md`.
 

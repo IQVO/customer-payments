@@ -53,6 +53,14 @@ func (d Deps) captureGroup(ctx context.Context, p *pa, groupNo int, trackings []
 	if a.State == paymentauthorization.AllocCaptured {
 		return nil
 	}
+	if a.State == paymentauthorization.AllocReleased {
+		// A release is irreversible (ADR 0009): a shipment that shows up after
+		// ReleaseOnLostBeforeShipment (or a cancellation) cannot be captured and
+		// no retry can change that, so it is logged, not dead-lettered.
+		d.logger().WarnContext(ctx, "shipment ignored: the group was released before it shipped",
+			"order_id", sanitizeLog(p.OrderID()), "group_no", groupNo)
+		return nil
+	}
 	now := d.now()
 	if err := check(p, func(c *pa) error { _, err := c.Capture(groupNo, a.AmountMinor, trackings, "check", now); return err }); err != nil {
 		return err
@@ -82,20 +90,35 @@ func (d Deps) releaseGroup(ctx context.Context, p *pa, groupNo int, reason strin
 	if err != nil {
 		return err
 	}
-	if err := d.shrinkHold(ctx, p, groupNo); err != nil {
+	if err := d.shrinkHold(ctx, p, groupNo, holdQualifier(reason)); err != nil {
 		return err
 	}
 	return d.save(ctx, p, events)
 }
 
+// holdQualifier is the provider-key qualifier of the hold change a release
+// causes: LOST releases get their own keys ("lost"), so they never collide
+// with the keys of a cancellation of the same group.
+func holdQualifier(reason string) string {
+	if reason == paymentauthorization.ReasonLost {
+		return "lost"
+	}
+	return ""
+}
+
 // shrinkHold lowers the provider hold to what is still pending, or releases it
-// when nothing is.
-func (d Deps) shrinkHold(ctx context.Context, p *pa, groupNo int) error {
+// when nothing is. The qualifier is "" for a cancellation or unsourceable
+// release (reduce:<id>:<group>, void:<id>:<group>:release) and "lost" for a
+// LOST one (reduce|void:<id>:<group>:lost).
+func (d Deps) shrinkHold(ctx context.Context, p *pa, groupNo int, qualifier string) error {
 	id := string(p.ID())
 	if pending := p.PendingMinor(); pending > 0 {
-		return d.Provider.ReduceAuthorization(ctx, Key("reduce", id, groupNo, ""), p.ProviderAuthorizationID(), pending)
+		return d.Provider.ReduceAuthorization(ctx, Key("reduce", id, groupNo, qualifier), p.ProviderAuthorizationID(), pending)
 	}
-	return d.Provider.Void(ctx, Key("void", id, groupNo, "release"), p.ProviderAuthorizationID())
+	if qualifier == "" {
+		qualifier = "release"
+	}
+	return d.Provider.Void(ctx, Key("void", id, groupNo, qualifier), p.ProviderAuthorizationID())
 }
 
 // refundPackage is RefundOnLostPackage / RefundOnReturnToSender: the captured

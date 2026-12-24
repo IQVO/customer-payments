@@ -96,6 +96,54 @@ func TestReleaseRefusals(t *testing.T) {
 	wantErr(t, err, shared.ErrValidation)
 }
 
+func TestReleaseOnLostBeforeShipment(t *testing.T) {
+	p := newAuth(t)
+	events, err := p.Release(1, pa.ReasonLost, t0.Add(time.Hour))
+	mustEvents(t, events, err, "PaymentReleased")
+	e := events[0].(pa.PaymentReleased)
+	if e.Reason != "LOST" || e.GroupNo != 1 || e.AmountMinor != 7000 || e.OrderID != "" {
+		t.Errorf("event = %+v", e)
+	}
+	if a, _ := p.Allocation(1); a.State != pa.AllocReleased || a.CapturedMinor != 0 {
+		t.Errorf("allocation = %+v", a)
+	}
+	if p.State() != pa.StateAuthorized {
+		t.Errorf("state = %s, want AUTHORIZED while group 2 is pending", p.State())
+	}
+	v := p.Version()
+	if events, err = p.Release(1, pa.ReasonLost, t0); err != nil || len(events) != 0 || p.Version() != v {
+		t.Errorf("repeat release = %v %v version %d->%d", events, err, v, p.Version())
+	}
+	// A shipment that shows up after the release can no longer be captured.
+	_, err = p.Capture(1, 7000, []string{"TRK-1"}, "cap", t0.Add(2*time.Hour))
+	wantErr(t, err, shared.ErrIllegalTransition)
+}
+
+func TestReleaseAsLostRefusesACapturedGroup(t *testing.T) {
+	p := newAuth(t)
+	capture(t, p, 1, 7000)
+	v := p.Version()
+	_, err := p.Release(1, pa.ReasonLost, t0)
+	wantErr(t, err, shared.ErrIllegalTransition)
+	if p.Version() != v {
+		t.Errorf("version moved %d->%d on a refused release", v, p.Version())
+	}
+	if a, _ := p.Allocation(1); a.State != pa.AllocCaptured {
+		t.Errorf("allocation = %+v", a)
+	}
+}
+
+func TestReleaseAsLostRefusesAVoidedAuthorization(t *testing.T) {
+	p := newAuth(t)
+	if _, err := p.Void(t0); err != nil {
+		t.Fatal(err)
+	}
+	// Void released both pending groups: a repeat is a no-op, not an error.
+	if events, err := p.Release(1, pa.ReasonLost, t0); err != nil || len(events) != 0 {
+		t.Errorf("release of a voided group = %v %v", events, err)
+	}
+}
+
 func TestReleaseAfterCapturedGroupDoesNotChangeCapturedState(t *testing.T) {
 	p := newAuth(t)
 	capture(t, p, 1, 7000)
@@ -195,4 +243,71 @@ func TestBindOrder(t *testing.T) {
 	d, _, _ := pa.New(draft(), pa.Outcome{DeclineReason: "X"}, t0)
 	_, err = d.BindOrder("ord-1")
 	wantErr(t, err, shared.ErrIllegalTransition)
+}
+
+func TestEveryChangeAddsExactlyTheVersionsItShould(t *testing.T) {
+	cases := []struct {
+		name string
+		act  func(t *testing.T, p *pa.PaymentAuthorization)
+		want int64
+	}{
+		{"bind order", func(t *testing.T, p *pa.PaymentAuthorization) {
+			if _, err := p.BindOrder("ord-1"); err != nil {
+				t.Fatal(err)
+			}
+		}, 2},
+		{"capture", func(t *testing.T, p *pa.PaymentAuthorization) { capture(t, p, 1, 7000) }, 2},
+		{"release one group", func(t *testing.T, p *pa.PaymentAuthorization) {
+			if _, err := p.Release(2, pa.ReasonCancelled, t0); err != nil {
+				t.Fatal(err)
+			}
+		}, 2},
+		{"void two pending groups", func(t *testing.T, p *pa.PaymentAuthorization) {
+			if _, err := p.Void(t0); err != nil {
+				t.Fatal(err)
+			}
+		}, 3},
+		{"expire two pending groups", func(t *testing.T, p *pa.PaymentAuthorization) {
+			if _, err := p.Expire(false, t0.Add(8*24*time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+		}, 4},
+		{"reauthorize", func(t *testing.T, p *pa.PaymentAuthorization) {
+			if _, err := p.Reauthorize("prov-2", approved().ExpiresAt.Add(time.Hour), t0); err != nil {
+				t.Fatal(err)
+			}
+		}, 2},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newAuth(t)
+			tc.act(t, p)
+			if p.Version() != tc.want {
+				t.Errorf("version = %d, want %d", p.Version(), tc.want)
+			}
+		})
+	}
+}
+
+func TestCaptureOfOneMinorUnitIsAccepted(t *testing.T) {
+	p := newAuth(t)
+	capture(t, p, 1, 1)
+	if a, _ := p.Allocation(1); a.CapturedMinor != 1 || a.State != pa.AllocCaptured {
+		t.Errorf("allocation = %+v, want captured 1", a)
+	}
+	if p.CapturedMinor() != 1 {
+		t.Errorf("captured = %d, want 1", p.CapturedMinor())
+	}
+}
+
+func TestReleaseOfADeclinedAuthorizationIsIllegal(t *testing.T) {
+	p, _, err := pa.New(draft(), pa.Outcome{DeclineReason: "CARD_DECLINED"}, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, err := p.Release(1, pa.ReasonCancelled, t0)
+	wantErr(t, err, shared.ErrIllegalTransition)
+	if len(events) != 0 {
+		t.Errorf("events = %v, want none", eventNames(events))
+	}
 }

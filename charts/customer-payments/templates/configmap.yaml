@@ -26,6 +26,9 @@ data:
   {{- if ne (toString .Values.config.policyInterval) "" }}
   POLICY_INTERVAL: {{ .Values.config.policyInterval | quote }}
   {{- end }}
+  {{- if ne (toString .Values.config.lostShipmentGrace) "" }}
+  LOST_SHIPMENT_GRACE: {{ .Values.config.lostShipmentGrace | quote }}
+  {{- end }}
   OUTBOX_MAX_ATTEMPTS: {{ .Values.config.outboxMaxAttempts | quote }}
   {{- if ne (toString .Values.config.shutdownDrainDelay) "" }}
   SHUTDOWN_DRAIN_DELAY: {{ .Values.config.shutdownDrainDelay | quote }}

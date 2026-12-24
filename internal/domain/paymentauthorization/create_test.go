@@ -121,3 +121,18 @@ func TestAllocationLookups(t *testing.T) {
 		t.Errorf("captured/pending = %d/%d", p.CapturedMinor(), p.PendingMinor())
 	}
 }
+
+func TestCheckAcceptsTheLimits(t *testing.T) {
+	d := draft()
+	d.PaymentMethodToken = strings.Repeat("t", pa.MaxTokenLen)
+	if err := pa.Check(d); err != nil {
+		t.Errorf("a token of MaxTokenLen characters: %v", err)
+	}
+	d = draft()
+	d.Allocations = []pa.AllocationInput{{GroupNo: shared.MaxInt32, AmountMinor: 10000}}
+	if err := pa.Check(d); err != nil {
+		t.Errorf("groupNo MaxInt32: %v", err)
+	}
+	d.Allocations[0].GroupNo = shared.MaxInt32 + 1
+	wantErr(t, pa.Check(d), shared.ErrValidation)
+}

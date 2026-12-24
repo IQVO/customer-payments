@@ -33,3 +33,30 @@ Feature: Capturing and releasing allocations as fulfilment facts arrive
     And checkout session "cs-9" is authorized for 5000 BRL as 5000 for group 1
     And checkout completed for session "cs-9" as order "ord-9"
     Then the authorization of order "ord-9" is "CAPTURED"
+
+  Scenario: A package lost before its shipment news arrived releases the hold instead of refunding
+    When group 2 of order "ord-1" is cancelled
+    And package "TRK1" of order "ord-1" is lost
+    And time advances 7 hours
+    And the lost-before-shipment policy runs
+    Then 1 authorization was handled
+    And the authorization state is "RELEASED"
+    And allocation of group 1 is "RELEASED"
+    And the provider "void" ran 1 times
+
+  Scenario: A shipment that shows up after the lost release is ignored
+    When group 2 of order "ord-1" is cancelled
+    And package "TRK1" of order "ord-1" is lost
+    And time advances 7 hours
+    And the lost-before-shipment policy runs
+    And group 1 of order "ord-1" ships with tracking number "TRK1"
+    Then the authorization state is "RELEASED"
+    And the provider "capture" ran 0 times
+
+  Scenario: A lost package of an order with two pending groups is left to the escalation
+    When package "TRK1" of order "ord-1" is lost
+    And time advances 7 hours
+    And the lost-before-shipment policy runs
+    Then 0 authorizations were handled
+    And the authorization state is "AUTHORIZED"
+    And allocation of group 1 is "PENDING"

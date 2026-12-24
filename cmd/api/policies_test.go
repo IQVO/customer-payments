@@ -62,7 +62,7 @@ func TestPolicyRunnersCoverEveryClockDrivenPolicy(t *testing.T) {
 			t.Fatalf("%s on an empty store = %d, %v", r.name, n, err)
 		}
 	}
-	want := "reauthorize-before-expiry,void-unbound-authorizations,process-requested-refunds,maintain-parked-facts"
+	want := "reauthorize-before-expiry,void-unbound-authorizations,process-requested-refunds,release-on-lost-before-shipment,maintain-parked-facts"
 	if strings.Join(names, ",") != want {
 		t.Fatalf("policies = %v", names)
 	}

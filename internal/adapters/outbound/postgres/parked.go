@@ -89,6 +89,27 @@ func (p *ParkedFacts) Unescalated(ctx context.Context, parkedBy time.Time, limit
 		ORDER BY parked_at, event_id LIMIT $2`, parkedBy.UTC(), limit)
 }
 
+// LostWaiting implements ports.ParkedFacts.
+func (p *ParkedFacts) LostWaiting(ctx context.Context, parkedBy time.Time, limit int) ([]parked.Fact, error) {
+	return scanFacts(ctx, queryFor(ctx, p.pool), `
+		SELECT `+parkedColumns+` FROM parked_facts WHERE kind = 'LOST' AND escalated_at IS NULL AND parked_at <= $1
+		ORDER BY parked_at, event_id LIMIT $2`, parkedBy.UTC(), limit)
+}
+
+// Delete implements ports.ParkedFacts.
+func (p *ParkedFacts) Delete(ctx context.Context, eventID string) error {
+	return inTx(ctx, p.pool, func(q querier) error {
+		tag, err := q.Exec(ctx, `DELETE FROM parked_facts WHERE event_id = $1`, eventID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return fmt.Errorf("parked fact %s: %w", eventID, ports.ErrNotFound)
+		}
+		return nil
+	})
+}
+
 // MarkEscalated implements ports.ParkedFacts.
 func (p *ParkedFacts) MarkEscalated(ctx context.Context, eventID string, at time.Time) error {
 	return inTx(ctx, p.pool, func(q querier) error {
