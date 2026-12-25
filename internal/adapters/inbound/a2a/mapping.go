@@ -1,11 +1,14 @@
 package a2a
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
+
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/IQVO/customer-payments/internal/application/ports"
 	"github.com/IQVO/customer-payments/internal/application/views"
@@ -66,14 +69,15 @@ func problemInternal() *problem {
 // the shared error's own text never reaches an agent client; a 500 is logged
 // and answered generically, so infrastructure detail (a DSN, SQL, a host)
 // never does either.
-func problemFromUseCase(err error, notFoundDetail string) *problem {
+func problemFromUseCase(ctx context.Context, err error, notFoundDetail string) *problem {
 	switch {
 	case errors.Is(err, ports.ErrNotFound):
 		return problemNotFound(notFoundDetail)
 	case errors.Is(err, shared.ErrValidation):
 		return problemValidation("the skill arguments failed this context's validation rules")
 	default:
-		slog.Error("a2a skill failed", "error", logReplacer.Replace(err.Error()))
+		trace.SpanFromContext(ctx).RecordError(err)
+		slog.ErrorContext(ctx, "a2a skill failed", "error", logReplacer.Replace(err.Error()))
 		return problemInternal()
 	}
 }

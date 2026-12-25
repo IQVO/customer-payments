@@ -424,19 +424,19 @@ func TestWireUnexpectedFailureIs500AndDoesNotLeakTheCause(t *testing.T) {
 // A use case ErrValidation maps to the REST validation-failed class (422) with
 // adapter-owned text; ErrNotFound and anything else are covered on the wire.
 func TestProblemFromUseCaseClassification(t *testing.T) {
-	v := problemFromUseCase(shared.Invalid("secret internal wording"), "")
+	v := problemFromUseCase(t.Context(), shared.Invalid("secret internal wording"), "")
 	if v.Status != 422 || v.Type != problemTypeBase+"validation-failed" || strings.Contains(v.Detail, "secret internal wording") {
 		t.Fatalf("validation problem = %+v", v)
 	}
-	n := problemFromUseCase(ports.ErrNotFound, "adapter text")
+	n := problemFromUseCase(t.Context(), ports.ErrNotFound, "adapter text")
 	if n.Status != 404 || n.Detail != "adapter text" {
 		t.Fatalf("not-found problem = %+v", n)
 	}
 	// Wrapped sentinels classify too (errors.Is), like REST.
-	if w := problemFromUseCase(errors.Join(errors.New("ctx"), ports.ErrNotFound), "x"); w.Status != 404 {
+	if w := problemFromUseCase(t.Context(), errors.Join(errors.New("ctx"), ports.ErrNotFound), "x"); w.Status != 404 {
 		t.Fatalf("wrapped not-found problem = %+v", w)
 	}
-	if c := problemFromUseCase(ports.ErrConcurrentUpdate, ""); c.Status != 500 {
+	if c := problemFromUseCase(t.Context(), ports.ErrConcurrentUpdate, ""); c.Status != 500 {
 		t.Fatalf("a write-only class must not be answered as its REST 409 by a read: %+v", c)
 	}
 }

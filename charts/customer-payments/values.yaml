@@ -266,6 +266,8 @@ a2a:
   enabled: false
   replicaCount: 1
   httpAddr: ":8093"                  # A2A_ADDR; keep in sync with service.targetPort
+  # ENVIRONMENT of the a2a component (deployment.environment.name).
+  environment: "production"
   # Absolute URL advertised on the Agent Card (A2A_AGENT_URL, mandatory in the
   # binary). Empty defaults to this release's in-cluster Service DNS
   # (http://<release>-a2a.<ns>.svc.cluster.local:8093/); warehouse-infra can

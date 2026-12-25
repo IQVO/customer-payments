@@ -7,9 +7,6 @@ import (
 	"github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
-	"github.com/riandyrn/otelchi"
-	otelchimetric "github.com/riandyrn/otelchi/metric"
 
 	inbounda2a "github.com/IQVO/customer-payments/internal/adapters/inbound/a2a"
 	"github.com/IQVO/customer-payments/internal/adapters/inbound/requestlog"
@@ -35,34 +32,13 @@ func newAgent(deps inbounda2a.Deps, agentURL, version string, logger *slog.Logge
 //     and "/a2a" is the fleet's <CTX>_A2A_ENDPOINT convention, mirroring
 //     cmd/mcp's dual "/" and "/mcp" mount.
 //
-// The middleware order is the fleet observability standard, identical to the
-// REST and MCP routers: RequestID, otelchi (server span named after the route
-// pattern), the request-duration histogram, RequestLogger, Recoverer.
-// telemetry.Setup must have run before this call (otelchimetric binds the
-// global MeterProvider at construction).
+// requestlog.Use installs the fleet observability chain; telemetry.Setup must
+// have run before this call.
 //
 // No auth middleware is ever added here (the fleet decision of 2026-09-11).
 func newRouter(a2aHandler http.Handler, card *a2a.AgentCard, logger *slog.Logger, serviceName string) http.Handler {
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID)
-	// Probe endpoints (/healthz) fire every few seconds per pod; excluding them
-	// from otelchi spans and the otelchimetric RED histogram keeps dashboards and
-	// traces free of health-check noise.
-	r.Use(otelchi.Middleware(serviceName, otelchi.WithChiRoutes(r),
-		otelchi.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/healthz" })))
-	requestDuration := otelchimetric.NewServerRequestDuration(otelchimetric.NewBaseConfig(serviceName))
-	r.Use(func(next http.Handler) http.Handler {
-		instrumented := requestDuration(next)
-		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			if req.URL.Path == "/healthz" {
-				next.ServeHTTP(w, req)
-				return
-			}
-			instrumented.ServeHTTP(w, req)
-		})
-	})
-	r.Use(requestlog.RequestLogger(logger))
-	r.Use(middleware.Recoverer)
+	requestlog.Use(r, serviceName, logger)
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)

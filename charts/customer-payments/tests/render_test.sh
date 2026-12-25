@@ -301,6 +301,7 @@ if grep -Eq 'name: (KAFKA_BROKERS|EVENT_PUBLISHER|PAYMENT_PROVIDER_[A-Z_]+|ORDER
 fi
 grep -A4 'name: DATABASE_URL$' <<<"$a2a_dep" | grep -q 'secretKeyRef:' || fail "the a2a DATABASE_URL must come from a Secret"
 [[ "$(env_value "$a2a_dep" A2A_ADDR)" == ":8093" ]] || fail "the a2a agent must listen on :8093 (8090 is the MCP server)"
+[[ "$(env_value "$a2a_dep" ENVIRONMENT)" == "production" ]] || fail "ENVIRONMENT must come from a2a.environment"
 # Every variable cmd/a2a reads or names as REQUIRED is rendered, derived from
 # the Go source so a new mandatory variable fails until the chart has it.
 # shellcheck disable=SC2207
