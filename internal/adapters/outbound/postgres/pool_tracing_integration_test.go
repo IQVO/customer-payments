@@ -18,6 +18,44 @@ import (
 	"github.com/IQVO/customer-payments/internal/testing/pgtest"
 )
 
+// A failing statement's Postgres error quotes the value; the span keeps the
+// SQLSTATE and not the text.
+func TestFailedQuerySpanDoesNotCarryTheErrorText(t *testing.T) {
+	url := pgtest.URL(t)
+	rec := tracetest.NewSpanRecorder()
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec)))
+	t.Cleanup(func() { otel.SetTracerProvider(previous) })
+
+	ctx, parent := otel.Tracer("test").Start(context.Background(), "parent")
+	defer parent.End()
+	pool, err := postgres.NewPool(ctx, url)
+	if err != nil {
+		t.Fatalf("NewPool: %v", err)
+	}
+	t.Cleanup(pool.Close)
+
+	var n int
+	if err := pool.QueryRow(ctx, "SELECT CAST($1::text AS int)", "s3cret").Scan(&n); err == nil {
+		t.Fatal("the cast must fail")
+	}
+	var dump string
+	for _, s := range rec.Ended() {
+		dump += s.Status().Description + fmt.Sprint(s.Attributes())
+		for _, e := range s.Events() {
+			for _, kv := range e.Attributes {
+				dump += " " + kv.Value.String()
+			}
+		}
+	}
+	if strings.Contains(dump, "s3cret") {
+		t.Errorf("span carries the error text: %s", dump)
+	}
+	if !strings.Contains(dump, "22P02") {
+		t.Errorf("span lost the SQLSTATE: %s", dump)
+	}
+}
+
 // The pool traces queries without their bound values and reports its
 // statistics.
 func TestNewPoolIsInstrumented(t *testing.T) {

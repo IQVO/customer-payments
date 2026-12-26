@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/IQVO/customer-payments/internal/application/errdesc"
 	"github.com/IQVO/customer-payments/internal/application/ports"
 	"github.com/IQVO/customer-payments/internal/application/provider"
 )
@@ -182,7 +183,7 @@ func answer(status int, data []byte, out any) error {
 			return nil
 		}
 		if err := json.Unmarshal(data, out); err != nil {
-			return fmt.Errorf("decode provider answer: %w", err)
+			return fmt.Errorf("decode provider answer: %s", errdesc.JSON(err))
 		}
 		return nil
 	case status == http.StatusPaymentRequired:
