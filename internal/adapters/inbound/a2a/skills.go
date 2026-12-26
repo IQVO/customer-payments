@@ -69,17 +69,23 @@ type getRefundStatusArgs struct {
 // skill run is exactly one request mapped to one answer (ADR 0005).
 func answer(ctx context.Context, deps Deps, ec *a2asrv.ExecutorContext) a2a.Event {
 	req, problem := parseSkillRequest(ec)
+	// The skill id is the client's text: only the two advertised ids reach the
+	// span, anything else is "unknown".
+	skill := "unknown"
+	if req.Skill == skillGetPaymentStatus || req.Skill == skillGetRefundStatus {
+		skill = req.Skill
+	}
+	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+skill)
+	defer span.End()
+	span.SetAttributes(attribute.String("a2a.skill", skill))
 	if problem != nil {
+		span.SetStatus(codes.Error, problem.Title)
 		return reply(ec, envelope{Skill: "", Problem: problem}, problem.summary())
 	}
 
-	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+req.Skill)
-	defer span.End()
-	span.SetAttributes(attribute.String("a2a.skill", req.Skill))
-
 	dto, problem := run(ctx, deps, req)
 	if problem != nil {
-		span.SetStatus(codes.Error, problem.Detail)
+		span.SetStatus(codes.Error, problem.Title)
 		return reply(ec, envelope{Skill: req.Skill, Problem: problem}, problem.summary())
 	}
 	return reply(ec, envelope{Skill: req.Skill, Data: dto}, dto.Summary())
@@ -215,7 +221,7 @@ func (d Deps) getPaymentStatus(ctx context.Context, rawArgs json.RawMessage) (au
 	if sel.name == selAuthorizationID {
 		v, err := d.GetAuthorization.Execute(ctx, sel.value)
 		if err != nil {
-			return authorizationListDTO{}, problemFromUseCase(err, fmt.Sprintf("no payment authorization exists with authorizationId %q", sel.value))
+			return authorizationListDTO{}, problemFromUseCase(ctx, err, fmt.Sprintf("no payment authorization exists with authorizationId %q", sel.value))
 		}
 		out.Authorizations = append(out.Authorizations, toAuthorizationDTO(v))
 		return out, nil
@@ -226,7 +232,7 @@ func (d Deps) getPaymentStatus(ctx context.Context, rawArgs json.RawMessage) (au
 	}
 	list, err := d.ListAuthorizations.All(ctx, orderID, sessionID)
 	if err != nil {
-		return authorizationListDTO{}, problemFromUseCase(err, "")
+		return authorizationListDTO{}, problemFromUseCase(ctx, err, "")
 	}
 	for _, v := range list {
 		out.Authorizations = append(out.Authorizations, toAuthorizationDTO(v))
@@ -254,14 +260,14 @@ func (d Deps) getRefundStatus(ctx context.Context, rawArgs json.RawMessage) (ref
 	if sel.name == selRefundID {
 		v, err := d.GetRefund.Execute(ctx, sel.value)
 		if err != nil {
-			return refundListDTO{}, problemFromUseCase(err, fmt.Sprintf("no refund exists with refundId %q", sel.value))
+			return refundListDTO{}, problemFromUseCase(ctx, err, fmt.Sprintf("no refund exists with refundId %q", sel.value))
 		}
 		out.Refunds = append(out.Refunds, toRefundDTO(v))
 		return out, nil
 	}
 	list, err := d.ListRefunds.All(ctx, sel.value)
 	if err != nil {
-		return refundListDTO{}, problemFromUseCase(err, "")
+		return refundListDTO{}, problemFromUseCase(ctx, err, "")
 	}
 	for _, v := range list {
 		out.Refunds = append(out.Refunds, toRefundDTO(v))

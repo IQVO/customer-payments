@@ -95,3 +95,46 @@ func TestConsumerSpanRecordsAHandlerFailure(t *testing.T) {
 		t.Fatalf("spans = %v, want one errored consumer span", spans)
 	}
 }
+
+// A failed attempt's error carries its consumer span back to the run loop, so
+// the loop's log lines and the dead letter (itself a producer span) join that
+// trace.
+func TestFailedAttemptAndItsDeadLetterStayInTheAttemptsTrace(t *testing.T) {
+	tp, prop := otel.GetTracerProvider(), otel.GetTextMapPropagator()
+	t.Cleanup(func() { otel.SetTracerProvider(tp); otel.SetTextMapPropagator(prop) })
+	recorder := tracetest.NewSpanRecorder()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+
+	consumer := &Consumer{Name: "probe", Topic: "t", Logger: quietLogger(), Handlers: map[string]HandlerFunc{
+		probeType: func(context.Context, ce.Event) error { return errProbeFailed },
+	}}
+	value, err := cloudevents.New(cloudevents.Spec{
+		ID: "e1", Entity: "probe", EventName: "Probed", Subject: "s-1", Stream: cloudevents.StreamEvents, Version: 1, Data: map[string]any{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg := kafkago.Message{Topic: "t", Value: value}
+	failure := consumer.handleTraced(context.Background(), msg)
+	if !errors.Is(failure, errProbeFailed) {
+		t.Fatalf("cause lost: %v", failure)
+	}
+	ctx := failureCtx(context.Background(), failure)
+	if err := publishDeadLetter(ctx, discardDLQ{}, "t.dlq", msg, failure); err != nil {
+		t.Fatal(err)
+	}
+
+	spans := recorder.Ended()
+	if len(spans) != 2 || spans[1].Name() != "t.dlq publish" || spans[1].SpanKind() != trace.SpanKindProducer {
+		t.Fatalf("spans = %v", spans)
+	}
+	if spans[1].Parent().SpanID() != spans[0].SpanContext().SpanID() {
+		t.Errorf("dead-letter parent = %s, want the consumer span", spans[1].Parent().SpanID())
+	}
+}
+
+type discardDLQ struct{}
+
+func (discardDLQ) WriteMessages(context.Context, ...kafkago.Message) error { return nil }
+func (discardDLQ) Close() error                                            { return nil }

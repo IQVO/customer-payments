@@ -1,10 +1,12 @@
 package mcp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 
+	"github.com/IQVO/customer-payments/internal/application/errdesc"
 	"github.com/IQVO/customer-payments/internal/application/ports"
 	"github.com/IQVO/customer-payments/internal/domain/shared"
 )
@@ -40,10 +42,10 @@ func toolError(slug, detail string) error {
 // errors are prefixed with their REST slug and keep their message; anything
 // else is logged and reported generically so infrastructure details (DSNs,
 // SQL) never reach the model.
-func mapError(err error) error {
+func mapError(ctx context.Context, err error) error {
 	if slug, ok := slugFor(err); ok {
 		return toolError(slug, err.Error())
 	}
-	slog.Error("mcp tool failed with an unexpected error", "error", logReplacer.Replace(err.Error()))
+	slog.ErrorContext(ctx, "mcp tool failed with an unexpected error", "error", logReplacer.Replace(errdesc.Safe(err)))
 	return toolError("internal-error", "an unexpected internal error occurred")
 }

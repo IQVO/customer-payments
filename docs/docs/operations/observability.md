@@ -8,7 +8,8 @@ sidebar_position: 3
 # Observability
 
 Logs, metrics and traces follow the fleet observability standard
-([ADR 0004](/docs/adr/0004-fleet-observability-standard)): every pod pushes
+([ADR 0004](/docs/adr/0004-fleet-observability-standard),
+[ADR 0011](/docs/adr/0011-fleet-observability-standard-v2)): every pod pushes
 OTLP/gRPC to the OpenTelemetry Collector, which feeds Jaeger (traces) and
 Prometheus (metrics); stdout JSON logs are collected by Alloy into Loki. All
 three binaries (`cmd/api`, `cmd/mcp`, `cmd/a2a`) share the same wiring in
@@ -46,8 +47,11 @@ Metrics are pushed every 15 s by a periodic reader
 | Instrument | Type | Unit | Attributes | Emitted by | Source |
 | --- | --- | --- | --- | --- | --- |
 | `payments.authorizations.decided` | Int64 counter | `{authorization}` | `outcome` = `authorized` \| `declined` \| `failed`; `reason` on `declined` (the provider's decline code such as `CARD_DECLINED`) and on `failed` (a slug such as `payment-provider-unavailable`), absent on `authorized` | `cmd/api` (one increment per authorization attempt) | `internal/adapters/outbound/telemetry/payment_metrics.go` |
-| `http.server.request.duration` | Float64 histogram | `s` | HTTP method, route pattern, status code (the `otelchimetric` server-duration instrument; Prometheus name `http_server_request_duration_seconds`) | all three binaries, every chi route | `internal/adapters/inbound/http/server.go`, `cmd/mcp/router.go`, `cmd/a2a/router.go` |
+| `http.server.request.duration` | Float64 histogram | `s` | HTTP method, route pattern, status code (the `otelchimetric` server-duration instrument; Prometheus name `http_server_request_duration_seconds`) | all three binaries, every route but the probes | `internal/adapters/inbound/requestlog/observability.go` |
 | Go runtime metrics (`go.goroutine.count`, `go.memory.used`, GC and allocation instruments) | gauges / counters | per instrument | per instrument | all three binaries | `runtime.Start` in `telemetry.Setup` |
+| `http.server.active_requests` | up-down counter | `{request}` | HTTP method, route | all three binaries | same chain |
+| `http.client.request.duration` and body sizes | histogram | per instrument | method, status, server | `cmd/api` (payment provider) | `otelhttp` |
+| `pgxpool.*` | gauges / counters | per instrument | pool | all three binaries | `otelpgx.RecordStats` |
 | `customer_payments_parked_facts` | Prometheus gauge (not OTel) | count | none | `GET /metrics` of `cmd/api` only | `internal/adapters/inbound/http/handlers.go` |
 
 How to read the business counter (its own description says it): a falling
@@ -73,7 +77,11 @@ visible only in the database (`outbox_events WHERE published_at IS NULL`, see
 | --- | --- | --- | --- |
 | `<METHOD> <route pattern>` (e.g. `POST /payment-authorizations/{authorizationId}/voids`) | server | `otelchi` middleware, all three binaries; named after the chi route pattern so there is one span name per route, not per id | HTTP semantic-convention attributes |
 | `<topic> process` (e.g. `retailnetwork.checkout.events process`) | consumer | `internal/adapters/inbound/kafka/tracing.go`, one per handling attempt | `messaging.system=kafka`, `messaging.destination.name`, `messaging.operation.name=process`; errors recorded with status `Error` |
-| `a2a.skill <skill>` (`a2a.skill get_payment_status`, `a2a.skill get_refund_status`) | internal | `internal/adapters/inbound/a2a/skills.go` | `a2a.skill`; status `Error` when the skill answers a problem |
+| `<topic> publish` | producer | `internal/adapters/kafka/producespan`, one per message written (relay, dead letters, escalations) | messaging attributes; status `Error` on a failed write |
+| `POST /authorizations/{id}/captures` and siblings | client | `otelhttp` on the payment-provider client; the hold id is masked | HTTP client attributes |
+| SQL statements | client | `otelpgx` on every pool; child spans only, never argument values | database attributes |
+| `mcp.tool <name>`, `mcp.resource order_payment_status` | internal | `internal/adapters/inbound/mcp` | status `Error` on a failure |
+| `a2a.skill <skill>` (`get_payment_status`, `get_refund_status`, otherwise `unknown`) | internal | `internal/adapters/inbound/a2a/skills.go` | `a2a.skill`; status `Error` when the skill answers a problem |
 
 Trace context crosses Kafka in both directions:
 
@@ -81,14 +89,15 @@ Trace context crosses Kafka in both directions:
    context is injected as `traceparent`/`tracestate` headers into the outbox
    row, in the same transaction as the aggregate
    (`internal/adapters/outbound/postgres/outbox_trace.go`).
-2. The relay publishes those headers as ordinary Kafka headers next to the
-   CloudEvents `content-type` header.
+2. The relay starts a `<topic> publish` span under that context and publishes
+   its `traceparent` next to the CloudEvents `content-type` header.
 3. A downstream consumer's `Extract` makes its `<topic> process` span a child of
-   the span that enqueued the event. Customer Payments does the same for the
+   the publish span. Customer Payments does the same for the
    messages it consumes: a message without headers starts a new trace.
 
-There is no span around the payment-provider HTTP call, the outbox relay pass
-or the policy passes; look for their log lines instead.
+There is no span around the outbox relay pass or the policy passes; look for
+their log lines instead. No span or log carries a payment token, card data, a
+provider hold id or a request or response body.
 
 ## Logs
 

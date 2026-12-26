@@ -26,7 +26,7 @@ func (p *PaymentAuthorization) index(groupNo int) (int, error) {
 // It reports whether anything changed.
 func (p *PaymentAuthorization) BindOrder(orderID string) (bool, error) {
 	if !shared.ValidID(orderID) {
-		return false, shared.Invalid("orderId %q is not a valid id", orderID)
+		return false, shared.Invalid("orderId is not a valid id")
 	}
 	if p.orderID == orderID {
 		return false, nil

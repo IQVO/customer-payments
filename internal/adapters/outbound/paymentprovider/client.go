@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/IQVO/customer-payments/internal/application/errdesc"
 	"github.com/IQVO/customer-payments/internal/application/ports"
 	"github.com/IQVO/customer-payments/internal/application/provider"
 )
@@ -47,7 +48,7 @@ func New(baseURL string, httpClient *http.Client) (*Client, error) {
 		return nil, fmt.Errorf("payment provider URL %q is not an http(s) URL", baseURL)
 	}
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: DefaultTimeout}
+		httpClient = &http.Client{Timeout: DefaultTimeout, Transport: tracedTransport(http.DefaultTransport)}
 	}
 	return &Client{base: u, http: httpClient, br: newBreaker(DefaultBreakerThreshold, DefaultBreakerCooldown, nil)}, nil
 }
@@ -157,6 +158,12 @@ func (c *Client) post(ctx context.Context, path, key string, body, out any) erro
 	resp, err := c.http.Do(req)
 	if err != nil {
 		c.br.failure()
+		// *url.Error quotes the request URL, which carries the hold id; its
+		// cause is what gets logged and recorded on spans.
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
 		return fmt.Errorf("%w: %w", provider.ErrUnavailable, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -176,7 +183,7 @@ func answer(status int, data []byte, out any) error {
 			return nil
 		}
 		if err := json.Unmarshal(data, out); err != nil {
-			return fmt.Errorf("decode provider answer: %w", err)
+			return fmt.Errorf("decode provider answer: %s", errdesc.JSON(err))
 		}
 		return nil
 	case status == http.StatusPaymentRequired:
@@ -189,5 +196,7 @@ func answer(status int, data []byte, out any) error {
 	case status == http.StatusTooManyRequests || status >= 500:
 		return fmt.Errorf("%w: status %d", provider.ErrUnavailable, status)
 	}
-	return fmt.Errorf("payment provider rejected the request: status %d: %.200s", status, data)
+	// Never the answer body: it may echo the token or card details, and this
+	// error reaches logs and spans.
+	return fmt.Errorf("payment provider rejected the request: status %d", status)
 }

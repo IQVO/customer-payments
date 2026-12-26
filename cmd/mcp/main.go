@@ -41,6 +41,7 @@ import (
 	inboundmcp "github.com/IQVO/customer-payments/internal/adapters/inbound/mcp"
 	"github.com/IQVO/customer-payments/internal/adapters/outbound/postgres"
 	"github.com/IQVO/customer-payments/internal/adapters/outbound/telemetry"
+	"github.com/IQVO/customer-payments/internal/application/errdesc"
 	"github.com/IQVO/customer-payments/internal/bootretry"
 )
 
@@ -53,7 +54,7 @@ var errNoDatabase = errors.New("DATABASE_URL is required: this context runs on r
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("mcp server exited with error", "error", err)
+		slog.Error("mcp server exited with error", "error", errdesc.Line(err))
 		os.Exit(1)
 	}
 }

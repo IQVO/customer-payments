@@ -53,6 +53,7 @@ import (
 	"github.com/IQVO/customer-payments/internal/adapters/outbound/paymentprovider"
 	"github.com/IQVO/customer-payments/internal/adapters/outbound/postgres"
 	"github.com/IQVO/customer-payments/internal/adapters/outbound/telemetry"
+	"github.com/IQVO/customer-payments/internal/application/errdesc"
 	"github.com/IQVO/customer-payments/internal/application/usecases"
 	"github.com/IQVO/customer-payments/internal/bootretry"
 )
@@ -70,7 +71,7 @@ const DefaultShutdownDrainDelay = 5 * time.Second
 
 func main() {
 	if err := run(context.Background()); err != nil {
-		slog.Error("service exited with error", "error", err)
+		slog.Error("service exited with error", "error", errdesc.Line(err))
 		os.Exit(1)
 	}
 }
@@ -248,7 +249,7 @@ func startConsumers(ad adapters, rt runtimeEnv, logger *slog.Logger) ([]*worker,
 			defer close(w.done)
 			logger.Info("consumer running", "consumer", consumer.Name, "topic", consumer.Topic, "group_id", group, "brokers", rt.brokers)
 			if err := consumer.Run(ctx); !errors.Is(err, context.Canceled) {
-				logger.Error("consumer stopped", "consumer", consumer.Name, "error", err)
+				logger.Error("consumer stopped", "consumer", consumer.Name, "error", errdesc.Line(err))
 			}
 		}()
 	}
@@ -279,7 +280,7 @@ func startOutboxRelay(store outboxrelay.Store, brokers []string, logger *slog.Lo
 		}()
 		logger.Info("outbox relay running", "interval", interval, "max_attempts", maxAttempts, "topic", outboundkafka.TopicEvents)
 		if err := relay.Run(ctx); !errors.Is(err, context.Canceled) {
-			logger.Error("outbox relay stopped", "error", err)
+			logger.Error("outbox relay stopped", "error", errdesc.Line(err))
 		}
 	}()
 	return w, stop
