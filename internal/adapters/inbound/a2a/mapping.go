@@ -10,6 +10,7 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/IQVO/customer-payments/internal/application/errdesc"
 	"github.com/IQVO/customer-payments/internal/application/ports"
 	"github.com/IQVO/customer-payments/internal/application/views"
 	"github.com/IQVO/customer-payments/internal/domain/shared"
@@ -77,7 +78,7 @@ func problemFromUseCase(ctx context.Context, err error, notFoundDetail string) *
 		return problemValidation("the skill arguments failed this context's validation rules")
 	default:
 		trace.SpanFromContext(ctx).RecordError(err)
-		slog.ErrorContext(ctx, "a2a skill failed", "error", logReplacer.Replace(err.Error()))
+		slog.ErrorContext(ctx, "a2a skill failed", "error", logReplacer.Replace(errdesc.Safe(err)))
 		return problemInternal()
 	}
 }
