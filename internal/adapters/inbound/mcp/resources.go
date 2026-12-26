@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
 )
 
 // mimeTypeJSON is the MIME type of every resource this server serves.
@@ -38,17 +40,25 @@ func (d Deps) registerResources(server *mcp.Server) {
 		Description: "Every payment authorization and every refund of one order: states, totals in minor units, allocations per shipment group with capture state and tracking numbers, expiry, decline reasons, refund reasons, attempts and failure codes. Read-only; scoped to the one order named in the URI.",
 		MIMEType:    mimeTypeJSON,
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		ctx, span := otel.Tracer(tracerName).Start(ctx, "mcp.resource order_payment_status")
+		defer span.End()
+		fail := func(err error) (*mcp.ReadResourceResult, error) {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, "resource read failed")
+			return nil, err
+		}
 		orderID, err := orderIDFromURI(req.Params.URI)
 		if err != nil {
+			span.SetStatus(codes.Error, "invalid resource uri")
 			return nil, err
 		}
 		authorizations, err := d.ListAuthorizations.All(ctx, orderID, "")
 		if err != nil {
-			return nil, mapError(err)
+			return fail(mapError(ctx, err))
 		}
 		refunds, err := d.ListRefunds.All(ctx, orderID)
 		if err != nil {
-			return nil, mapError(err)
+			return fail(mapError(ctx, err))
 		}
 		body := orderPaymentStatus{OrderID: orderID, Authorizations: []authorizationView{}, Refunds: []refundView{}}
 		for _, v := range authorizations {
@@ -59,7 +69,7 @@ func (d Deps) registerResources(server *mcp.Server) {
 		}
 		raw, err := json.Marshal(body)
 		if err != nil {
-			return nil, fmt.Errorf("marshal order payment status: %w", err)
+			return fail(fmt.Errorf("marshal order payment status: %w", err))
 		}
 		return &mcp.ReadResourceResult{
 			Contents: []*mcp.ResourceContents{{

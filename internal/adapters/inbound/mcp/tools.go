@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
 
 	"github.com/IQVO/customer-payments/internal/application/ports"
 	"github.com/IQVO/customer-payments/internal/application/usecases"
@@ -35,6 +37,9 @@ func NewDeps(auths ports.AuthorizationRepository, refunds ports.RefundRepository
 		ListRefunds:        &usecases.ListRefunds{Deps: deps},
 	}
 }
+
+// tracerName is the OTel instrumentation scope of the tool and resource spans.
+const tracerName = "github.com/IQVO/customer-payments/internal/adapters/inbound/mcp"
 
 // maxIDLength mirrors the REST adapter's path-id guard: an id that cannot name
 // a resource is a miss, never a server error.
@@ -141,7 +146,7 @@ func (d Deps) getPaymentAuthorization(ctx context.Context, in authorizationIDInp
 	}
 	v, err := d.GetAuthorization.Execute(ctx, id)
 	if err != nil {
-		return authorizationView{}, mapError(err)
+		return authorizationView{}, mapError(ctx, err)
 	}
 	return toAuthorization(v), nil
 }
@@ -149,7 +154,7 @@ func (d Deps) getPaymentAuthorization(ctx context.Context, in authorizationIDInp
 func (d Deps) listPaymentAuthorizations(ctx context.Context, in listAuthorizationsInput) (authorizationList, error) {
 	list, err := d.ListAuthorizations.All(ctx, in.OrderID, in.CheckoutSessionID)
 	if err != nil {
-		return authorizationList{}, mapError(err)
+		return authorizationList{}, mapError(ctx, err)
 	}
 	out := authorizationList{Authorizations: []authorizationView{}}
 	for _, v := range list {
@@ -165,7 +170,7 @@ func (d Deps) getRefund(ctx context.Context, in refundIDInput) (refundView, erro
 	}
 	v, err := d.GetRefund.Execute(ctx, id)
 	if err != nil {
-		return refundView{}, mapError(err)
+		return refundView{}, mapError(ctx, err)
 	}
 	return toRefund(v), nil
 }
@@ -173,7 +178,7 @@ func (d Deps) getRefund(ctx context.Context, in refundIDInput) (refundView, erro
 func (d Deps) listRefunds(ctx context.Context, in listRefundsInput) (refundList, error) {
 	list, err := d.ListRefunds.All(ctx, in.OrderID)
 	if err != nil {
-		return refundList{}, mapError(err)
+		return refundList{}, mapError(ctx, err)
 	}
 	out := refundList{Refunds: []refundView{}}
 	for _, v := range list {
@@ -225,8 +230,12 @@ func (d Deps) registerTools(server *mcp.Server) {
 // turns it into an isError tool result (never a transport failure).
 func addTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handle func(context.Context, In) (Out, error)) {
 	mcp.AddTool(server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
+		ctx, span := otel.Tracer(tracerName).Start(ctx, "mcp.tool "+tool.Name)
+		defer span.End()
 		out, err := handle(ctx, in)
 		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, "tool failed")
 			var zero Out
 			return nil, zero, err
 		}

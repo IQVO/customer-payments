@@ -8,6 +8,7 @@ import (
 
 	kafkago "github.com/segmentio/kafka-go"
 
+	"github.com/IQVO/customer-payments/internal/adapters/kafka/producespan"
 	"github.com/IQVO/customer-payments/internal/application/parked"
 	"github.com/IQVO/customer-payments/internal/application/ports"
 )
@@ -42,7 +43,10 @@ func (e Escalator) Escalate(ctx context.Context, f parked.Fact) error {
 	if err != nil {
 		return fmt.Errorf("encode escalated fact: %w", err)
 	}
-	if err := e.W.WriteMessages(ctx, kafkago.Message{Topic: UnboundFactsDLQ, Key: []byte(f.OrderID), Value: value}); err != nil {
+	msgs, end := producespan.Start(ctx, kafkago.Message{Topic: UnboundFactsDLQ, Key: []byte(f.OrderID), Value: value})
+	err = e.W.WriteMessages(ctx, msgs...)
+	end(err)
+	if err != nil {
 		return fmt.Errorf("dead-letter fact %s: %w", f.EventID, err)
 	}
 	return nil
