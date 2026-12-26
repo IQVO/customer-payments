@@ -62,7 +62,7 @@ func RetryWithDelay(ctx context.Context, logger *slog.Logger, what string, base 
 		if attempt == Retries {
 			break
 		}
-		logger.Warn("retrying", "op", what, "attempt", attempt, "in", delay, "err", errdesc.Safe(err))
+		logger.Warn("retrying", "op", what, "attempt", attempt, "in", delay, "err", errdesc.Line(err))
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("%s: %w", what, ctx.Err())

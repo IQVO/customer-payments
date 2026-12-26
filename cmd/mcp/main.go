@@ -54,7 +54,7 @@ var errNoDatabase = errors.New("DATABASE_URL is required: this context runs on r
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("mcp server exited with error", "error", errdesc.Safe(err))
+		slog.Error("mcp server exited with error", "error", errdesc.Line(err))
 		os.Exit(1)
 	}
 }
